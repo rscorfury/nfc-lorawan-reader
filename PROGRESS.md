@@ -1,5 +1,7 @@
 # Avances — NFC LoRaWAN Reader (Milesight EM300-DI-915M)
 
+**Versión actual: `v1.1.0`** (ver [Versionado](#versionado--cómo-volver-atrás) más abajo).
+
 App Expo/React Native standalone para leer, registrar y preparar para importación masiva
 sensores Milesight EM300-DI-915M vía NFC, sin depender del enlace LoRaWAN.
 
@@ -88,6 +90,38 @@ npx eas-cli build --platform android --profile preview
 
 Genera un APK instalable directo (sin necesidad de Android Studio) vía build en la nube de
 Expo. El QR/link de descarga aparece al final del build.
+
+## Cómo continuar en otro PC
+
+Todo el progreso (código, este archivo, `eas.json`) vive en GitHub:
+`https://github.com/rscorfury/nfc-lorawan-reader`. Para retomar en otra máquina:
+
+```bash
+git clone https://github.com/rscorfury/nfc-lorawan-reader.git
+cd nfc-lorawan-reader
+npm install --ignore-scripts
+npx eas-cli login          # mismo usuario: rscorfury
+npx eas-cli build --platform android --profile preview
+```
+
+Requiere tener Node.js y git instalados en el PC nuevo. Si el repo es privado, GitHub pedirá
+autenticación (token de acceso personal por HTTPS, o una key SSH ya asociada a la cuenta).
+
+## Versionado / cómo volver atrás
+
+Cada avance importante se sube como commit a `main` y, cuando queda confirmado que funciona,
+se marca con un **git tag** de versión (`vX.Y.Z`, en `package.json` y `app.json`). Para volver
+a un estado anterior si algo falla:
+
+```bash
+git tag                        # lista las versiones marcadas
+git checkout v1.0.0             # vuelve al código de esa versión (detached HEAD)
+```
+
+Historial de versiones:
+- `v1.0.0` — estructura inicial del proyecto (lectura NFC, historial, export CSV básico).
+- `v1.1.0` — Device Name editable + CSV alineado al formato real exportado del gateway UG67 +
+  datos de Application/Device Profile/Payload Codec/fPort confirmados en terreno.
 
 ## Notas técnicas relevantes
 
