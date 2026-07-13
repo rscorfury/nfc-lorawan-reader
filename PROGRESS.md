@@ -24,17 +24,21 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   fórmula fija: `EUI = "24E124" + SN[1:11]`. Confirmado con 1 sensor real
   (SN `6136056245F54308` → EUI `24E124136056245F`). **Pendiente confirmar con más
   sensores** antes de confiar 100% en la fórmula.
-- Historial local persistente (AsyncStorage) con: EUI, SN, App Key, Application, Device
-  Profile, nota.
+- Historial local persistente (AsyncStorage) con: EUI, SN, App Key, Device Name, Application,
+  Device Profile, nota.
+- Textbox de **Device Name** editable (tanto al leer un sensor como después, desde el
+  historial), prellenado con sugerencia `EM300-DI_<SN>`.
 - Detección de sensores duplicados al guardar (por EUI o SN) — avisa en vez de duplicar.
 - Generación de App Key aleatoria (16 bytes), aplicable a todos los sensores del historial
   o solo a los seleccionados.
 - Interruptor para auto-generar App Key inmediatamente al leer cada sensor (sin paso extra
   después).
-- Exportación a CSV con el formato oficial de Milesight para bulk import OTAA:
-  `name,description,deveui,application,deviceprofile,appkey` — comprobado contra la
-  documentación oficial del gateway (Embedded Network Server, que es el que usa este
-  proyecto).
+- Exportación a CSV con el formato real usado por el gateway UG67, verificado contra un CSV
+  exportado directo del gateway (`UG67-...-devices_example.csv`):
+  `name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,devaddr,nwkskey,appskey`.
+  `payloadcodec` (`EM300-DI`) y `fport` (`85`) van fijos — confirmados contra un sensor real
+  ya registrado en el gateway. `devaddr`/`nwkskey`/`appskey` quedan vacíos (se completan
+  solos al hacer join OTAA).
 - El CSV se comparte vía el selector nativo de Android (compatible con guardar directo en
   Google Drive).
 - Escritura de páginas NFC crudas implementada a nivel de servicio (`writePage` en
@@ -42,13 +46,18 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   no confirmado en qué página vive la App Key real dentro del sensor. No usar en sensores
   de producción sin probar antes en uno de repuesto.
 
+### Confirmado en terreno (2026-07-13, vía captura de la interfaz del gateway)
+- Application real: `Sensores de Planta Linea 0` (no `Sensores-lorawan-linea0`).
+- Device Profile real: `ClassA-OTAA` (era una errata en las notas; no es `ClassA-OTTA`).
+- Payload Codec: `EM300-DI`. fPort: `85`.
+- Formato real de CSV de dispositivos del gateway (columnas y orden), rescatado como
+  `UG67-20260710-1609-60.0.0.45-devices_example.csv` — usado para ajustar el export de la
+  app (ver arriba).
+
 ### Pendiente / próximos pasos
 - [ ] Confirmar la fórmula EUI = "24E124" + SN[1:11] con 2-3 sensores más.
-- [ ] Confirmar en terreno el nombre exacto de "Application" y "Device Profile" ya creados
-      en el gateway (`Sensores-lorawan-linea0` / revisar si es `ClassA-OTAA` o `ClassA-OTTA`
-      — hay una posible errata a verificar).
-- [ ] Probar la importación real del CSV exportado contra el gateway UG67 y ajustar el
-      formato si hace falta.
+- [ ] Probar la importación real del CSV exportado (con el nuevo formato de columnas) contra
+      el gateway UG67 y ajustar si hace falta.
 - [ ] Investigar (con prueba controlada en sensor de repuesto) en qué página vive
       realmente la App Key, para poder escribirla directo desde la app en vez de depender
       de Milesight ToolBox App.

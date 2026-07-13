@@ -36,6 +36,7 @@ export default function NfcReaderScreen() {
   const [eui, setEui] = useState('');
   const [sn, setSn] = useState('');
   const [appKey, setAppKey] = useState('');
+  const [deviceName, setDeviceName] = useState('');
   const [applicationName, setApplicationName] = useState('');
   const [deviceProfile, setDeviceProfile] = useState('');
   const [nota, setNota] = useState('');
@@ -80,6 +81,7 @@ export default function NfcReaderScreen() {
       setEui(detected.eui);
       setSn(detected.sn);
       setAppKey(autoGenerateKey ? generateAppKey() : '');
+      setDeviceName(detected.sn ? `EM300-DI_${detected.sn}` : '');
       // Application/Profile quedan con lo último usado (sugerencia), editable antes de guardar.
     } catch (e) {
       Alert.alert(
@@ -116,6 +118,7 @@ export default function NfcReaderScreen() {
       eui,
       sn,
       appKey,
+      deviceName,
       applicationName,
       deviceProfile,
       nota,
@@ -126,7 +129,7 @@ export default function NfcReaderScreen() {
     await AsyncStorage.setItem(CONFIG_KEY, JSON.stringify({ applicationName, deviceProfile }));
     setNota('');
     Alert.alert('Guardado', 'Sensor agregado al historial.');
-  }, [lastReading, eui, sn, appKey, applicationName, deviceProfile, nota, history, persistHistory]);
+  }, [lastReading, eui, sn, appKey, deviceName, applicationName, deviceProfile, nota, history, persistHistory]);
 
   const toggleSelected = useCallback((idx) => {
     setSelected((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -197,23 +200,40 @@ export default function NfcReaderScreen() {
       Alert.alert('Historial vacío', 'No hay nada que exportar todavía.');
       return;
     }
-    const missing = history.filter((h) => !h.applicationName || !h.deviceProfile);
+    const missing = history.filter((h) => !h.deviceName || !h.applicationName || !h.deviceProfile);
     if (missing.length > 0) {
       Alert.alert(
         'Faltan datos',
-        `${missing.length} sensor(es) no tienen Application o Device Profile asignados. Edítalos antes de exportar (toca el sensor en el historial).`
+        `${missing.length} sensor(es) no tienen Device Name, Application o Device Profile asignados. Edítalos antes de exportar (toca el sensor en el historial).`
       );
       return;
     }
 
-    // Formato oficial de Milesight para carga masiva OTAA:
-    // name, description, deveui, application, deviceprofile, appkey
-    const header = 'name,description,deveui,application,deviceprofile,appkey\n';
+    // Formato confirmado contra un CSV real exportado del gateway UG67
+    // (UG67-...-devices_example.csv): el orden es deviceprofile antes que application, y
+    // hay columnas adicionales (payloadcodec, fport, devaddr, nwkskey, appskey) aunque estén
+    // vacías. payloadcodec y fport quedan fijos porque este proyecto solo maneja EM300-DI,
+    // valores confirmados contra un sensor real ya registrado en el gateway (Payload Codec
+    // "EM300-DI", fPort 85). devaddr/nwkskey/appskey van vacíos: se completan solos al hacer
+    // join OTAA.
+    const header =
+      'name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,devaddr,nwkskey,appskey\n';
     const rows = history
       .map((h) => {
-        const name = `EM300-DI_${h.sn || h.eui || h.id}`;
         const description = h.nota || '';
-        return [name, description, h.eui || '', h.applicationName, h.deviceProfile, h.appKey || '']
+        return [
+          h.deviceName,
+          description,
+          h.eui || '',
+          h.deviceProfile,
+          h.applicationName,
+          'EM300-DI',
+          '85',
+          h.appKey || '',
+          '',
+          '',
+          '',
+        ]
           .map((v) => `"${String(v).replace(/"/g, '""')}"`)
           .join(',');
       })
@@ -334,6 +354,9 @@ export default function NfcReaderScreen() {
           <Text style={styles.label}>App Key (si es legible; si no, déjalo vacío y usa "Generar" después)</Text>
           <TextInput style={styles.input} value={appKey} onChangeText={setAppKey} autoCapitalize="characters" />
 
+          <Text style={styles.label}>Device Name (nombre para el gateway)</Text>
+          <TextInput style={styles.input} value={deviceName} onChangeText={setDeviceName} placeholder="ej: EM300-DI_6136056245F54308" />
+
           <Text style={styles.label}>Application (creada en el gateway)</Text>
           <TextInput style={styles.input} value={applicationName} onChangeText={setApplicationName} placeholder="ej: Blumar_SV" />
 
@@ -401,6 +424,14 @@ export default function NfcReaderScreen() {
           <Text style={styles.mono}>AppKey: {h.appKey || '—'}</Text>
           <Text style={styles.mono}>Nota: {h.nota || '—'}</Text>
 
+          <Text style={styles.miniLabel}>Device Name</Text>
+          <TextInput
+            style={styles.miniInput}
+            value={h.deviceName || ''}
+            onChangeText={(v) => updateHistoryField(i, 'deviceName', v)}
+            onBlur={commitHistoryEdit}
+            placeholder="ej: EM300-DI_6136056245F54308"
+          />
           <Text style={styles.miniLabel}>Application</Text>
           <TextInput
             style={styles.miniInput}
