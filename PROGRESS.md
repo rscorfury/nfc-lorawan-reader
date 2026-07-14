@@ -1,6 +1,6 @@
 # Avances — NFC LoRaWAN Reader (Milesight EM300-DI-915M)
 
-**Versión actual: `v1.1.0`** (ver [Versionado](#versionado--cómo-volver-atrás) más abajo).
+**Versión actual: `v1.2.0`** (ver [Versionado](#versionado--cómo-volver-atrás) más abajo).
 
 App Expo/React Native standalone para leer, registrar y preparar para importación masiva
 sensores Milesight EM300-DI-915M vía NFC, sin depender del enlace LoRaWAN.
@@ -32,9 +32,13 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   historial), prellenado con sugerencia `EM300-DI_<SN>`.
 - Detección de sensores duplicados al guardar (por EUI o SN) — avisa en vez de duplicar.
 - Generación de App Key aleatoria (16 bytes), aplicable a todos los sensores del historial
-  o solo a los seleccionados.
+  o solo a los seleccionados. Casilla "Seleccionar todos" que marca de una vez todo el
+  historial (además de poder seleccionar sensor por sensor) para asignarles una App Key
+  distinta a cada uno en un solo paso.
 - Interruptor para auto-generar App Key inmediatamente al leer cada sensor (sin paso extra
   después).
+- Barra de progreso (0-100%) durante la lectura NFC, debajo del botón "Acercar y leer
+  sensor" — no bloquea la pantalla, solo indica cuántas de las 64 páginas se han leído.
 - Exportación a CSV con el formato real usado por el gateway UG67, verificado contra un CSV
   exportado directo del gateway (`UG67-...-devices_example.csv`):
   `name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,devaddr,nwkskey,appskey`.
@@ -43,10 +47,6 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   solos al hacer join OTAA).
 - El CSV se comparte vía el selector nativo de Android (compatible con guardar directo en
   Google Drive).
-- Escritura de páginas NFC crudas implementada a nivel de servicio (`writePage` en
-  `services/nfcService.js`) con un modo de prueba controlada en la UI — **experimental**,
-  no confirmado en qué página vive la App Key real dentro del sensor. No usar en sensores
-  de producción sin probar antes en uno de repuesto.
 
 ### Confirmado en terreno (2026-07-13, vía captura de la interfaz del gateway)
 - Application real: `Sensores de Planta Linea 0` (no `Sensores-lorawan-linea0`).
@@ -60,9 +60,11 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
 - [ ] Confirmar la fórmula EUI = "24E124" + SN[1:11] con 2-3 sensores más.
 - [ ] Probar la importación real del CSV exportado (con el nuevo formato de columnas) contra
       el gateway UG67 y ajustar si hace falta.
-- [ ] Investigar (con prueba controlada en sensor de repuesto) en qué página vive
-      realmente la App Key, para poder escribirla directo desde la app en vez de depender
-      de Milesight ToolBox App.
+- [ ] Investigar en qué página vive realmente la App Key, para eventualmente poder escribirla
+      directo desde la app en vez de depender de Milesight ToolBox App. Se quitó de la app
+      (a pedido del usuario) el modo experimental de escritura NFC a ciegas — no era seguro
+      ni útil sin saber primero la página exacta. Esta investigación debe hacerse comparando
+      volcados de lectura (esta app) contra Milesight ToolBox App, no escribiendo a ciegas.
 - [ ] Configuración de red del gateway ya confirmada: servidor embebido (Embedded Network
       Server) habilitado, NetID `010203`, Channel Plan `AU915` canales 8-15.
 
@@ -122,6 +124,9 @@ Historial de versiones:
 - `v1.0.0` — estructura inicial del proyecto (lectura NFC, historial, export CSV básico).
 - `v1.1.0` — Device Name editable + CSV alineado al formato real exportado del gateway UG67 +
   datos de Application/Device Profile/Payload Codec/fPort confirmados en terreno.
+- `v1.2.0` — se quitó la sección "Escritura NFC" (modo experimental, no era seguro escribir a
+  ciegas); checkbox "Seleccionar todos" para generar App Keys a todo el historial de un toque;
+  barra de progreso (0-100%) durante la lectura NFC.
 
 ## Notas técnicas relevantes
 

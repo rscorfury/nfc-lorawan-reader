@@ -21,8 +21,6 @@ import {
   cancelRead,
   parseFieldsFromPages,
   generateAppKey,
-  writePage,
-  hexStringToBytes,
 } from '../services/nfcService';
 
 const STORAGE_KEY = 'nfc_readings_history';
@@ -44,9 +42,7 @@ export default function NfcReaderScreen() {
   const [selected, setSelected] = useState({}); // { [index]: true }
   const [showDump, setShowDump] = useState(false);
   const [autoGenerateKey, setAutoGenerateKey] = useState(false);
-  const [testPageNum, setTestPageNum] = useState('30');
-  const [testPageHex, setTestPageHex] = useState('AABBCCDD');
-  const [writing, setWriting] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -74,8 +70,9 @@ export default function NfcReaderScreen() {
 
   const handleScan = useCallback(async () => {
     setScanning(true);
+    setScanProgress(0);
     try {
-      const result = await readTagOnce();
+      const result = await readTagOnce((pct) => setScanProgress(pct));
       setLastReading(result);
       const detected = parseFieldsFromPages(result.pages);
       setEui(detected.eui);
@@ -90,6 +87,7 @@ export default function NfcReaderScreen() {
       );
     } finally {
       setScanning(false);
+      setScanProgress(0);
     }
   }, [autoGenerateKey]);
 
@@ -136,6 +134,19 @@ export default function NfcReaderScreen() {
   }, []);
 
   const selectedCount = Object.values(selected).filter(Boolean).length;
+  const allSelected = history.length > 0 && selectedCount === history.length;
+
+  const toggleSelectAll = useCallback(() => {
+    if (allSelected) {
+      setSelected({});
+    } else {
+      const all = {};
+      history.forEach((_, idx) => {
+        all[idx] = true;
+      });
+      setSelected(all);
+    }
+  }, [allSelected, history]);
 
   const generateKeys = useCallback(async () => {
     if (history.length === 0) {
@@ -165,35 +176,6 @@ export default function NfcReaderScreen() {
       ]
     );
   }, [history, selected, selectedCount, persistHistory]);
-
-  const runTestWrite = useCallback(async () => {
-    Alert.alert(
-      'Prueba de escritura — modo experimental',
-      `Vas a escribir 4 bytes de prueba en la página ${testPageNum}. Úsalo SOLO en un sensor de repuesto que no esté en producción, y solo en una página que hayas visto en 00 00 00 00 (no una que ya tenga datos). Después de escribir, verifica en ToolBox App que el sensor sigue funcionando normal (batería, DI, join status). ¿Continuar?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Sí, escribir prueba',
-          style: 'destructive',
-          onPress: async () => {
-            setWriting(true);
-            try {
-              const bytes = hexStringToBytes(testPageHex);
-              await writePage(parseInt(testPageNum, 10), bytes);
-              Alert.alert(
-                'Escritura OK',
-                'Ahora lee el sensor de nuevo (botón "Acercar y leer sensor") y revisa el volcado crudo para confirmar que la página cambió. Después revisa en ToolBox App que el sensor sigue sano.'
-              );
-            } catch (e) {
-              Alert.alert('Falló la escritura', e.message);
-            } finally {
-              setWriting(false);
-            }
-          },
-        },
-      ]
-    );
-  }, [testPageNum, testPageHex]);
 
   const exportToFile = useCallback(async () => {
     if (history.length === 0) {
@@ -315,28 +297,18 @@ export default function NfcReaderScreen() {
         )}
       </TouchableOpacity>
 
+      {scanning && (
+        <>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${scanProgress}%` }]} />
+          </View>
+          <Text style={styles.progressText}>Leyendo… {scanProgress}%</Text>
+        </>
+      )}
+
       <View style={styles.switchRow}>
         <Text style={styles.switchLabel}>Generar App Key automáticamente al leer</Text>
         <Switch value={autoGenerateKey} onValueChange={setAutoGenerateKey} />
-      </View>
-
-      <View style={styles.dangerCard}>
-        <Text style={styles.dangerTitle}>⚠️ Escritura NFC — modo experimental</Text>
-        <Text style={styles.dangerText}>
-          Aún no confirmamos en qué página va la App Key. Usa esto SOLO en un sensor de
-          repuesto (no instalado en producción) para probar, en una página vacía (00 00 00 00).
-        </Text>
-        <Text style={styles.label}>Página a escribir</Text>
-        <TextInput style={styles.input} value={testPageNum} onChangeText={setTestPageNum} keyboardType="number-pad" />
-        <Text style={styles.label}>4 bytes en hex (8 caracteres)</Text>
-        <TextInput style={styles.input} value={testPageHex} onChangeText={setTestPageHex} autoCapitalize="characters" />
-        <TouchableOpacity
-          style={[styles.dangerButton, writing && styles.buttonDisabled]}
-          onPress={runTestWrite}
-          disabled={writing}
-        >
-          {writing ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Escribir página de prueba</Text>}
-        </TouchableOpacity>
       </View>
 
       {lastReading && (
@@ -398,9 +370,13 @@ export default function NfcReaderScreen() {
       {history.length > 0 && (
         <>
           <Text style={styles.hint}>
-            Toca el ☐ para seleccionar. Sin selección, "Generar App Key" aplica a todos. Puedes
-            editar Application/Profile de cada sensor directamente en su tarjeta.
+            Toca el ☐ de cada sensor para seleccionar, o usa "Seleccionar todos". Sin
+            selección, "Generar App Key" aplica a todos igual. Puedes editar
+            Application/Profile de cada sensor directamente en su tarjeta.
           </Text>
+          <TouchableOpacity onPress={toggleSelectAll} style={{ marginBottom: 10 }}>
+            <Text style={styles.mono}>{allSelected ? '☑' : '☐'} Seleccionar todos</Text>
+          </TouchableOpacity>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
             <TouchableOpacity style={styles.secondaryButton} onPress={generateKeys}>
               <Text style={styles.secondaryButtonText}>
@@ -508,23 +484,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   switchLabel: { fontSize: 13, color: '#334155', flex: 1, marginRight: 8 },
-  dangerCard: {
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 20,
+  progressTrack: {
+    backgroundColor: '#e2e8f0',
+    borderRadius: 4,
+    height: 5,
+    overflow: 'hidden',
+    marginBottom: 4,
   },
-  dangerTitle: { fontWeight: '700', color: '#991b1b', marginBottom: 6, fontSize: 14 },
-  dangerText: { color: '#991b1b', fontSize: 12, marginBottom: 10 },
-  dangerButton: {
-    backgroundColor: '#dc2626',
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginTop: 10,
-  },
+  progressFill: { backgroundColor: '#2563eb', height: '100%' },
+  progressText: { fontSize: 11, color: '#64748b', marginBottom: 16 },
   pagesBox: { backgroundColor: '#e2e8f0', borderRadius: 8, padding: 8, marginTop: 8 },
   hexLine: { fontFamily: 'monospace', fontSize: 12, color: '#0f172a' },
   hint: { fontSize: 12, color: '#64748b', marginBottom: 8, fontStyle: 'italic' },

@@ -28,7 +28,7 @@ const MAX_PAGES_TO_TRY = 64;
  * - pages: array de { page, hex } con el volcado crudo de cada página de 4 bytes
  * - fullHex: todo el volcado concatenado, útil para pegar en un comparador de texto
  */
-export async function readTagOnce() {
+export async function readTagOnce(onProgress) {
   try {
     await NfcManager.requestTechnology(NfcTech.MifareUltralight);
     const tag = await NfcManager.getTag();
@@ -43,8 +43,10 @@ export async function readTagOnce() {
           if (pageBytes.length < 4) break;
           pages.push({ page: page + i, hex: bytesToHex(pageBytes) });
         }
+        onProgress?.(Math.min(100, Math.round(((page + 4) / MAX_PAGES_TO_TRY) * 100)));
       } catch (e) {
         // Llegamos al final de la memoria legible (o una página protegida) — cortamos ahí.
+        onProgress?.(100);
         break;
       }
     }
@@ -63,35 +65,6 @@ export async function readTagOnce() {
 
 export function cancelRead() {
   return NfcManager.cancelTechnologyRequest().catch(() => {});
-}
-
-// --- Escritura de páginas (EXPERIMENTAL) ---
-// mifareUltralightWriteSinglePage escribe 4 bytes en una página específica. Usar con cuidado:
-// no sabemos con certeza qué página usa Milesight para la App Key — antes de escribir algo
-// que importe, probar primero en una página de repuesto (ej. una de las que salieron en
-// 00 00 00 00 en el volcado) con un valor de prueba, releer, y confirmar en ToolBox App que
-// el sensor sigue funcionando normal.
-export async function writePage(pageNumber, fourBytes) {
-  if (!Array.isArray(fourBytes) || fourBytes.length !== 4) {
-    throw new Error('Se requieren exactamente 4 bytes (0-255 cada uno) para escribir una página.');
-  }
-  try {
-    await NfcManager.requestTechnology(NfcTech.MifareUltralight);
-    await NfcManager.mifareUltralightHandlerAndroid.mifareUltralightWriteSinglePage(pageNumber, fourBytes);
-    return true;
-  } finally {
-    NfcManager.cancelTechnologyRequest().catch(() => {});
-  }
-}
-
-export function hexStringToBytes(hex) {
-  const clean = hex.replace(/\s+/g, '');
-  if (clean.length !== 8) throw new Error('Se esperan 8 caracteres hex (4 bytes), ej: 41424344');
-  const bytes = [];
-  for (let i = 0; i < 8; i += 2) {
-    bytes.push(parseInt(clean.slice(i, i + 2), 16));
-  }
-  return bytes;
 }
 
 // --- Parseo best-effort de campos legibles desde el volcado de páginas ---
