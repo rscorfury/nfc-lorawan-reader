@@ -13,6 +13,29 @@ export async function isNfcEnabled() {
   return NfcManager.isEnabled();
 }
 
+// requestTechnology(), si no hay una sesión de tag ya registrada, se auto-registra una y la
+// da de baja ~1 segundo después de cada cancelTechnologyRequest(). En escaneo continuo eso
+// es un problema: ese apagado retrasado puede llegar justo mientras ya estamos esperando el
+// SIGUIENTE sensor, y le entrega el control a Android (aparece el selector de apps en vez de
+// leerlo esta app). Por eso registramos la sesión una sola vez, de forma manual, y no la
+// soltamos hasta terminar la tanda de lecturas.
+//
+// isReaderModeEnabled:true (modo lector exclusivo) se probó y quedó descartado: en este
+// equipo el propio Android tira "Reader mode Binder was never registered" (error interno
+// del NfcService, no de esta app) y termina fallando peor que sin él. Se usa el modo
+// "foreground dispatch" normal (el mismo que ya funcionaba para la primera lectura).
+export async function startNfcSession() {
+  try {
+    await NfcManager.registerTagEvent({ isReaderModeEnabled: false });
+  } catch (e) {
+    // ya podría estar registrada (ej. sesión anterior no cerrada bien) — no es bloqueante.
+  }
+}
+
+export async function stopNfcSession() {
+  await NfcManager.unregisterTagEvent().catch(() => {});
+}
+
 function bytesToHex(bytes) {
   return bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ');
 }
@@ -138,6 +161,13 @@ export function parseFieldsFromPages(pages) {
     '';
   return { eui, sn };
 }
+
+// Confirmado en el manual oficial "EM300 Series User Guide" (sección 3.1, NFC
+// Configuration) y en una plantilla real exportada de Milesight ToolBox
+// (Sensores-blumar-planta-frio.json, campo applicationKey): la App Key de fábrica para modo
+// OTAA es esta constante. Milesight ToolBox no la muestra en su UI, pero es un valor fijo
+// documentado, no algo que haya que extraer del volcado NFC.
+export const DEFAULT_APP_KEY = '5572404C696E6B4C6F52613230313823';
 
 export function generateAppKey() {
   const bytes = new Uint8Array(16);

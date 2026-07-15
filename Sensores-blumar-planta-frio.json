@@ -1,0 +1,191 @@
+{
+  "statusModel": "EM300-DI-915M",
+  "firmwareVersion": "V1.3",
+  "hardwareVersion": "V3.1",
+  "supportRandomKey": 85,
+  "model": "EM300-DI",
+  "pn": "",
+  "deviceEui": "24E1241360564C1C",
+  "oem": "0000",
+  "deviceInformation": {
+    "model": "EM300",
+    "subModel1": "DI",
+    "subModel2": "923M",
+    "subModel3": "",
+    "subModel4": "",
+    "pn1": "",
+    "pn2": "",
+    "pn3": "",
+    "pn4": ""
+  },
+  "deviceState": 1,
+  "timezone": -40,
+  "deviceTime": 13714723,
+  "temperature": {
+    "enable": true,
+    "value": "19.6",
+    "unit": "℃",
+    "calibration": {
+      "enable": false,
+      "value": 0
+    },
+    "alarmScreen": {
+      "enable": false,
+      "value": 0,
+      "value2": 0
+    },
+    "threshold": {
+      "enable": false,
+      "mode": 0,
+      "collectInterval": 60,
+      "continueTime": 0,
+      "lockTime": 0
+    }
+  },
+  "humidity": {
+    "enable": true,
+    "value": "65.0",
+    "unit": "%",
+    "calibration": {
+      "enable": false,
+      "value": 0
+    },
+    "alarmScreen": {
+      "enable": false,
+      "value": 0,
+      "value2": 0
+    }
+  },
+  "diLevel": false,
+  "diCount": 0,
+  "systemUptime": "32625:56:49",
+  "batteryConsume": 1889542968,
+  "batteryLeft": 145160,
+  "batteryUptime_new": "4003:55:26",
+  "systemUptime_new": "3:20:12",
+  "batteryConsume_new": 1864,
+  "battery_voltage": 359,
+  "d2dDr": 0,
+  "d2dFreq": 0,
+  "agingEnable": 0,
+  "agingTime": 0,
+  "agingComplete": 0,
+  "agingAccumulateTime": 0,
+  "enableDataStorage": false,
+  "retransmitEnable": false,
+  "keyd2d": [
+    {
+      "id": 0,
+      "enable": false,
+      "enableUplink": false,
+      "command": 0
+    },
+    {
+      "id": 1,
+      "enable": false,
+      "enableUplink": false,
+      "command": 1
+    },
+    {
+      "id": 2,
+      "enable": false,
+      "enableUplink": false,
+      "command": 2
+    },
+    {
+      "id": 3,
+      "enable": false,
+      "enableUplink": false,
+      "command": 3
+    },
+    {
+      "id": 4,
+      "enable": true,
+      "enableUplink": true,
+      "command": 0
+    },
+    {
+      "id": 5,
+      "enable": true,
+      "enableUplink": true,
+      "command": 0
+    }
+  ],
+  "di": {
+    "mode": 1,
+    "count": {
+      "start": true,
+      "pulsedFilter": true
+    },
+    "pulseConversion": {
+      "enable": false,
+      "waterYield": 10,
+      "waterPulse": 10,
+      "unit": "L"
+    }
+  },
+  "waterThreshold": {
+    "enable": false,
+    "decisionTime": 39,
+    "flowRunning": {
+      "enable": false,
+      "excessValue": 0
+    },
+    "flowStopping": {
+      "enable": false,
+      "excessValue": 0
+    }
+  },
+  "alarmReporting": {
+    "enable": false,
+    "item": 0,
+    "interval": 60,
+    "times": 2
+  },
+  "appEUI": "24e124c0002a0001",
+  "classType": 0,
+  "port": 85,
+  "joinType": 1,
+  "txPower": 0,
+  "loraVersion": 2,
+  "pingSlotPeriod": 2,
+  "deviceAddress": "f2754717",
+  "gwSpecific": true,
+  "window2Freq": 923300000,
+  "window2Dr": 8,
+  "supportFreq": 4,
+  "freqRegion": 2,
+  "dataRate": 2,
+  "freqMode": 0,
+  "channelPlan": 0,
+  "enableFreqIndex": "0-71",
+  "d2dCfg": {
+    "enable": false,
+    "enableMaster": false,
+    "freq": 923300000,
+    "dr": 2
+  },
+  "alarmReport": false,
+  "regularReport": false,
+  "confirmPackages": 32,
+  "rejoinMode": true,
+  "adr": true,
+  "singleChannelMode": false,
+  "reportingInterval": 60,
+  "sleepMode": false,
+  "displayMode": 0,
+  "readMode": "nfc",
+  "applicationKey": "5572404C696E6B4C6F52613230313823",
+  "applicationSessionKey": "********************************",
+  "networkSessionKey": "********************************",
+  "appskey": "********************************",
+  "nwkskey": "********************************",
+  "rawModel": "EM300-DI",
+  "reportIntervalUnit": "min",
+  "modelSeries": "EM300-DI",
+  "changePassword": false,
+  "id": "Sensores-blumar-planta-frio_229",
+  "name": "Sensores-blumar-planta-frio",
+  "updateTime": 1784063682983,
+  "hasRawData": false
+}

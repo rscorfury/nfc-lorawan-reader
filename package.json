@@ -1,12 +1,13 @@
 {
   "name": "nfc-lorawan-reader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "main": "node_modules/expo/AppEntry.js",
   "private": true,
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
-    "build:apk": "eas build --platform android --profile preview"
+    "build:apk": "eas build --platform android --profile preview",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "expo": "~51.0.0",
