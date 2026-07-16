@@ -1,59 +1,105 @@
 # NFC LoRaWAN Reader — EM300-DI-915M
 
 App standalone (Expo/React Native) para leer por NFC los sensores Milesight EM300-DI-915M
-en terreno, sin depender del enlace LoRaWAN.
+en terreno y armar el CSV de carga masiva para el gateway Milesight UG67, sin depender del
+enlace LoRaWAN ni de registrar cada sensor a mano en la web del gateway.
 
-## ⚠️ Qué SÍ y qué NO hace hoy
+Para el detalle completo de avances, hallazgos técnicos y pendientes ver [PROGRESS.md](PROGRESS.md).
 
-- **SÍ** detecta el tag NFC del sensor y muestra el volcado hexadecimal crudo de cada record.
-- **SÍ** guarda un historial local (con nota de línea/ubicación/técnico) en el celular.
-- **NO** interpreta todavía el significado de cada byte (estado del DI, batería, etc.) — el
-  protocolo NFC de Milesight es propietario y no está documentado públicamente. Esa parte
-  hay que construirla comparando el volcado hex de esta app contra lo que muestra la app
-  oficial **Milesight ToolBox** (Google Play) en el mismo instante.
+## Qué hace hoy
+
+- **Login** con usuario/contraseña de fábrica (`admin` / `xiriox3000`, cambiables desde la
+  app) — la sesión queda guardada, no pide login en cada apertura.
+- Lee el tag NFC (Mifare Ultralight) de cada sensor y detecta automáticamente **Dev EUI** y
+  **SN**.
+- **Plantillas**: se configuran una vez (Device Name con numeración automática, Description,
+  Device-Profile, Application, Payload Codec, fPort, App Key) y cada lectura NFC arma la fila
+  del sensor sola. Se pueden **exportar/importar** entre celulares por archivo JSON: por
+  selector de archivos, pegando el JSON a mano, o recibiéndolas por "Compartir" desde Drive
+  u otra app (recomendado en celulares con el selector de archivos limitado — ver
+  PROGRESS.md).
+- **Escaneo continuo**: lee varios sensores seguidos sin tocar el botón entre uno y otro.
+- Historial local persistente y editable, con detección de sensores duplicados (por EUI) y
+  borrado individual.
+- Genera App Keys aleatorias (todas, o solo las seleccionadas).
+- Exporta el historial a un CSV 100% compatible con "Bulk Import" del gateway UG67 (probado
+  en terreno: agrega dispositivos sin borrar los existentes).
+- Colores personalizables (menú ☰ → Personalizar colores): combinaciones predefinidas o
+  selector libre, con reset a los valores de fábrica.
+
+La app **no escribe nada en el sensor** — solo lee. La grabación del sensor (template,
+frecuencia, etc.) se sigue haciendo con Milesight ToolBox; esta app solo lee el Dev EUI real
+y arma el resto de la fila con la plantilla activa.
 
 ## Instalación en tu celular (Android)
 
-Expo Go **no sirve** para esto porque NFC requiere un módulo nativo. Pasos:
+Expo Go **no sirve** para esto porque NFC (y ahora también importar archivos) requiere
+módulos nativos. Dos formas de compilar:
+
+### Build local (recomendado si tenés el celular a mano)
 
 ```bash
-# 1. Instalar dependencias
-cd nfc-lorawan-reader
-npm install
-
-# 2. Iniciar sesión en Expo (crea cuenta gratis en expo.dev si no tienes)
-npx eas login
-
-# 3. Vincular el proyecto a tu cuenta (genera un projectId real, reemplaza el placeholder en app.json)
-npx eas init
-
-# 4. Compilar un APK instalable directamente en tu celular (build en la nube de Expo, gratis)
-npx eas build --platform android --profile preview
+npm install --ignore-scripts
+npx expo run:android --device
 ```
 
-El comando anterior te da un link para descargar el `.apk` una vez termine el build (demora
-~10-15 min). Lo abres desde el celular (necesitas permitir "instalar apps de fuentes
-desconocidas" la primera vez) y queda instalada como cualquier app normal — no necesitas
-cable ni Android Studio.
+Compila e instala directo al celular por USB (requiere JDK 17 + Android SDK — ver
+[PROGRESS.md](PROGRESS.md#entorno-de-desarrollo-2026-07-15)). Una vez instalado el dev-client,
+los cambios de JS se ven al instante con:
 
-Si prefieres compilar localmente con Android Studio instalado, `npx expo run:android` con el
-celular conectado por USB también funciona.
+```bash
+npx expo start --dev-client
+```
 
-## Flujo recomendado para descifrar el protocolo
+### Build en la nube (sin Android Studio/SDK local)
 
-1. Abre Milesight ToolBox App y anota el estado actual del sensor (DI abierto/cerrado, %
-   batería, etc.).
-2. Inmediatamente después, lee el mismo sensor con esta app y guarda el volcado hex.
-3. Cambia el estado del DI físicamente (abre/cierra el contacto) y repite — comparando qué
-   bytes cambiaron entre una lectura y otra vas a poder aislar qué posición corresponde al
-   estado del DI, cuál a la batería, etc.
-4. Una vez identificados los offsets, se agrega la lógica de parseo en
-   `services/nfcService.js` (función `readTagOnce`) para que la app empiece a mostrar los
-   valores ya interpretados en vez del hex crudo.
+```bash
+npm install --ignore-scripts
+npx eas-cli login
+npx eas-cli build --platform android --profile preview
+```
 
-## Próximo paso natural
+Da un link para descargar el `.apk` (~10-15 min de build). Se instala como cualquier app
+normal (hay que permitir "instalar apps de fuentes desconocidas" la primera vez).
 
-Si quieres, en la siguiente iteración conecto el botón "Guardar" para que en vez de (o además
-de) guardar localmente, mande la lectura directo al backend de Xiriox (`historial_asistencias`
-o una tabla nueva), asociada a la OT/línea correspondiente — así queda trazabilidad real del
-recorrido de verificación en terreno.
+## Estructura del proyecto
+
+```
+nfc-lorawan-reader/
+├── App.js
+├── app.json
+├── auth.js
+├── theme.js
+├── package.json
+├── assets/
+│   └── xiriox-logo.png
+├── components/
+│   ├── HueSlider.js
+│   └── PasswordField.js
+├── screens/
+│   ├── LoginScreen.js
+│   └── NfcReaderScreen.js   # toda la UI: lectura, plantillas, historial, export/import
+└── services/
+    └── nfcService.js        # lectura NFC, parseo EUI/SN, generación de App Key
+```
+
+## Cómo continuar en otro PC
+
+Todo el progreso vive en GitHub: `https://github.com/rscorfury/nfc-lorawan-reader`
+(rama `main`).
+
+```bash
+git clone https://github.com/rscorfury/nfc-lorawan-reader.git
+cd nfc-lorawan-reader
+npm install --ignore-scripts
+```
+
+Después seguí cualquiera de las dos formas de compilar de arriba.
+
+## Notas técnicas relevantes
+
+- El chip NFC del sensor es Mifare Ultralight, no NDEF — se usa `NfcTech.MifareUltralight`.
+- El postinstall de una dependencia falla local y en EAS si no se usa `--ignore-scripts` /
+  `.npmrc` con `ignore-scripts=true`.
+- El Dev EUI no vive en texto plano en el tag; se deriva con la fórmula documentada en
+  PROGRESS.md (`24E124` + parte del SN) cuando no se encuentra en binario crudo.

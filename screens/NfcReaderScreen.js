@@ -9,10 +9,18 @@ import {
   TextInput,
   ActivityIndicator,
   Switch,
+  Image,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import * as DocumentPicker from 'expo-document-picker';
+import { useShareIntentContext } from 'expo-share-intent';
+import { Ionicons } from '@expo/vector-icons';
+import HueSlider from '../components/HueSlider';
+import PasswordField from '../components/PasswordField';
+import { CREDENTIALS_KEY, loadCredentials } from '../auth';
+import { FACTORY_THEME, PRESET_THEMES, backgroundFromHue, accentFromHue, hexToHue } from '../theme';
 import {
   initNfc,
   isNfcSupported,
@@ -30,6 +38,7 @@ const STORAGE_KEY = 'nfc_readings_history';
 const CONFIG_KEY = 'nfc_export_config'; // recuerda los últimos valores usados, solo como sugerencia (sin plantilla activa)
 const TEMPLATES_KEY = 'nfc_templates';
 const ACTIVE_TEMPLATE_KEY = 'nfc_active_template_id';
+const THEME_KEY = 'nfc_theme_colors';
 
 // Mismas opciones que muestra la web del gateway UG67 en sus desplegables. Se ofrecen como
 // atajo, pero el campo sigue siendo texto libre por si hace falta escribir una nueva.
@@ -67,7 +76,7 @@ function OptionChips({ options, value, onSelect }) {
   );
 }
 
-export default function NfcReaderScreen() {
+export default function NfcReaderScreen({ onLogout }) {
   const [supported, setSupported] = useState(null);
   const [enabled, setEnabled] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -100,6 +109,19 @@ export default function NfcReaderScreen() {
   const [editingTemplateId, setEditingTemplateId] = useState(null); // null | 'new' | id
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLastReading, setShowLastReading] = useState(true);
+  const [showPasteImport, setShowPasteImport] = useState(false);
+  const [pasteJsonText, setPasteJsonText] = useState('');
+
+  const [theme, setTheme] = useState(FACTORY_THEME);
+  const [showThemeSettings, setShowThemeSettings] = useState(false);
+  const [useFreePicker, setUseFreePicker] = useState(false);
+
+  const [showMenu, setShowMenu] = useState(false);
+  const [showChangeCredentials, setShowChangeCredentials] = useState(false);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   const activeTemplate = templates.find((t) => t.id === activeTemplateId) || null;
 
@@ -120,6 +142,8 @@ export default function NfcReaderScreen() {
       if (savedTemplates) setTemplates(JSON.parse(savedTemplates));
       const savedActiveId = await AsyncStorage.getItem(ACTIVE_TEMPLATE_KEY);
       if (savedActiveId) setActiveTemplateId(savedActiveId);
+      const savedTheme = await AsyncStorage.getItem(THEME_KEY);
+      if (savedTheme) setTheme(JSON.parse(savedTheme));
     })();
     return () => {
       cancelRead();
@@ -136,6 +160,41 @@ export default function NfcReaderScreen() {
     setTemplates(updated);
     await AsyncStorage.setItem(TEMPLATES_KEY, JSON.stringify(updated));
   }, []);
+
+  const persistTheme = useCallback(async (updated) => {
+    setTheme(updated);
+    await AsyncStorage.setItem(THEME_KEY, JSON.stringify(updated));
+  }, []);
+
+  const resetThemeToFactory = useCallback(() => {
+    persistTheme(FACTORY_THEME);
+  }, [persistTheme]);
+
+  // Misma lógica que en LoginScreen (pide la contraseña actual como confirmación) — así el
+  // dueño del celular puede cambiar las credenciales sin tener que cerrar sesión primero.
+  const handleChangeCredentialsInApp = useCallback(async () => {
+    const creds = await loadCredentials();
+    if (currentPasswordInput !== creds.password) {
+      Alert.alert('Contraseña actual incorrecta', 'Ingresá la contraseña actual para poder cambiarla.');
+      return;
+    }
+    if (!newPassword.trim()) {
+      Alert.alert('Falta la contraseña nueva', 'Escribí la nueva contraseña.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      Alert.alert('No coinciden', 'La nueva contraseña y su confirmación no coinciden.');
+      return;
+    }
+    const updated = { username: newUsername.trim() || creds.username, password: newPassword };
+    await AsyncStorage.setItem(CREDENTIALS_KEY, JSON.stringify(updated));
+    Alert.alert('Listo', 'Usuario y contraseña actualizados.');
+    setShowChangeCredentials(false);
+    setCurrentPasswordInput('');
+    setNewUsername('');
+    setNewPassword('');
+    setConfirmPassword('');
+  }, [currentPasswordInput, newUsername, newPassword, confirmPassword]);
 
   const bumpTemplateIndex = useCallback(async (templateId) => {
     setTemplates((prev) => {
@@ -216,6 +275,145 @@ export default function NfcReaderScreen() {
     setActiveTemplateId(id);
     await AsyncStorage.setItem(ACTIVE_TEMPLATE_KEY, id);
   }, []);
+
+  // Exporta todas las plantillas a un JSON compartible (Drive, etc.) para llevarlas a otro
+  // celular sin tener que volver a escribir cada campo a mano.
+  const exportTemplates = useCallback(async () => {
+    if (templates.length === 0) {
+      Alert.alert('No hay plantillas', 'Primero crea al menos una plantilla.');
+      return;
+    }
+    try {
+      const payload = JSON.stringify({ exportedAt: new Date().toISOString(), templates }, null, 2);
+      const fileUri = FileSystem.documentDirectory + `plantillas_nfc_${Date.now()}.json`;
+      await FileSystem.writeAsStringAsync(fileUri, payload, { encoding: FileSystem.EncodingType.UTF8 });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: 'application/json',
+          dialogTitle: 'Guardar plantillas (elige Drive u otra app)',
+        });
+      } else {
+        Alert.alert('Archivo generado', 'Guardado en: ' + fileUri);
+      }
+    } catch (e) {
+      Alert.alert('No se pudo exportar', e.message);
+    }
+  }, [templates]);
+
+  // Interpreta el texto JSON exportado por esta misma app (en este u otro celular) y agrega
+  // las plantillas encontradas al historial de plantillas actual. Compartida entre el import
+  // por selector de archivos y el import por texto pegado (ver más abajo).
+  const applyImportedTemplatesJson = useCallback(
+    async (rawText) => {
+      const parsed = JSON.parse(rawText);
+      const incoming = Array.isArray(parsed) ? parsed : parsed.templates;
+      if (!Array.isArray(incoming) || incoming.length === 0) {
+        Alert.alert('Archivo inválido', 'Este contenido no tiene plantillas reconocibles.');
+        return;
+      }
+
+      // Se generan IDs nuevos para no pisar una plantilla existente con el mismo id (ej. si
+      // se importa el mismo archivo dos veces). nextIndex SÍ se conserva tal cual viene en el
+      // archivo, para que la numeración de Device Name siga donde había quedado en el otro
+      // celular en vez de reiniciar en 0 y repetir nombres ya usados en terreno.
+      const imported = incoming.map((t, idx) => ({
+        id: `${Date.now()}_${idx}`,
+        name: t.name || 'Plantilla importada',
+        deviceNamePrefix: t.deviceNamePrefix || '',
+        nextIndex: Number.isFinite(t.nextIndex) ? t.nextIndex : parseInt(t.nextIndex, 10) || 0,
+        description: t.description || '',
+        deviceProfile: t.deviceProfile || 'ClassA-OTAA',
+        application: t.application || '',
+        payloadCodec: t.payloadCodec || 'EM300-DI',
+        fPort: t.fPort || '85',
+        appKey: t.appKey || DEFAULT_APP_KEY,
+      }));
+      await persistTemplates([...templates, ...imported]);
+      Alert.alert('Listo', `Se importaron ${imported.length} plantilla(s).`);
+    },
+    [templates, persistTemplates]
+  );
+
+  const importTemplates = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const fileUri = result.assets?.[0]?.uri;
+      if (!fileUri) return;
+
+      const content = await FileSystem.readAsStringAsync(fileUri);
+      await applyImportedTemplatesJson(content);
+    } catch (e) {
+      Alert.alert('No se pudo importar', e.message);
+    }
+  }, [applyImportedTemplatesJson]);
+
+  // Alternativa al selector de archivos: algunos celulares (ej. MIUI con el selector de
+  // Android roto/limitado) no dejan navegar ni buscar archivos correctamente. Pegar el JSON
+  // como texto (copiado desde Drive, un mail, WhatsApp, etc.) evita depender por completo del
+  // selector nativo, que está fuera de nuestro control.
+  const importTemplatesFromPastedText = useCallback(async () => {
+    if (!pasteJsonText.trim()) {
+      Alert.alert('Vacío', 'Pegá el contenido del archivo JSON de plantillas primero.');
+      return;
+    }
+    try {
+      await applyImportedTemplatesJson(pasteJsonText);
+      setPasteJsonText('');
+      setShowPasteImport(false);
+    } catch (e) {
+      Alert.alert('No se pudo importar', 'El texto pegado no es un JSON válido. Detalle: ' + e.message);
+    }
+  }, [pasteJsonText, applyImportedTemplatesJson]);
+
+  // Apps como Drive comparten el archivo como URI "content://" en vez de una ruta local
+  // "file://" — expo-file-system no puede leer ese esquema directo con readAsStringAsync
+  // ("Unsupported scheme"), y el fetch() de RN tampoco lo resuelve bien en Android (rompe al
+  // construir la Response). Sí sabe copiarlo con copyAsync (usa el ContentResolver de
+  // Android por dentro) — se copia al caché local y de ahí se lee normal.
+  const readSharedFileAsText = useCallback(async (uri) => {
+    if (!uri.startsWith('content://')) return FileSystem.readAsStringAsync(uri);
+    const dest = `${FileSystem.cacheDirectory}shared_import_${Date.now()}.json`;
+    await FileSystem.copyAsync({ from: uri, to: dest });
+    return FileSystem.readAsStringAsync(dest);
+  }, []);
+
+  // Recibe plantillas compartidas desde otra app (Drive, Gmail, WhatsApp, etc. → botón
+  // "Compartir" → esta app), igual de directo que exportar comparte hacia afuera. Evita
+  // depender del selector de archivos del sistema, que en algunos celulares (MIUI) no deja
+  // navegar más allá de "Recientes" (ver importTemplatesFromPastedText arriba).
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
+  // Al volver de la app de origen (ej. Drive) tras compartir, el cambio de estado de la app
+  // (background → active) dispara un refresco interno de expo-share-intent que puede volver
+  // a emitir el MISMO contenido ya procesado — sin esta guarda, la plantilla se importaba dos
+  // veces (una por el evento original, otra por ese refresco).
+  const lastProcessedShareRef = useRef(null);
+  useEffect(() => {
+    if (!hasShareIntent) return;
+    const signature = JSON.stringify(shareIntent);
+    if (lastProcessedShareRef.current === signature) return;
+    lastProcessedShareRef.current = signature;
+    (async () => {
+      try {
+        const sharedFile = shareIntent?.files?.[0];
+        const rawText = sharedFile ? await readSharedFileAsText(sharedFile.path) : shareIntent?.text;
+        if (!rawText) {
+          Alert.alert('Nada para importar', 'No se encontró texto ni archivo en lo compartido.');
+          return;
+        }
+        await applyImportedTemplatesJson(rawText);
+      } catch (e) {
+        Alert.alert('No se pudo importar', 'Lo compartido no es un JSON de plantillas válido. Detalle: ' + e.message);
+      } finally {
+        resetShareIntent();
+      }
+    })();
+  }, [hasShareIntent, shareIntent, resetShareIntent, applyImportedTemplatesJson, readSharedFileAsText]);
 
   // --- Lectura NFC ---
 
@@ -619,8 +817,146 @@ export default function NfcReaderScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Lector NFC — EM300-DI-915M</Text>
+    <ScrollView contentContainerStyle={[styles.container, { backgroundColor: theme.background }]}>
+      <Image source={require('../assets/xiriox-logo.png')} style={styles.headerLogo} resizeMode="contain" />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={[styles.title, { color: theme.primary }]}>Lector NFC LoRaWAN</Text>
+        <View>
+          <TouchableOpacity onPress={() => setShowMenu((v) => !v)} style={{ padding: 6 }}>
+            <Ionicons name="menu-outline" size={28} color={theme.primary} />
+          </TouchableOpacity>
+          {showMenu && (
+            <View style={styles.menuDropdown}>
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  setShowThemeSettings(true);
+                  setShowMenu(false);
+                }}
+              >
+                <Text style={styles.menuItemText}>🎨 Personalizar colores</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  setShowChangeCredentials(true);
+                  setShowMenu(false);
+                }}
+              >
+                <Text style={styles.menuItemText}>🔑 Cambiar usuario/contraseña</Text>
+              </TouchableOpacity>
+              {onLogout && (
+                <TouchableOpacity
+                  style={[styles.menuItem, { borderBottomWidth: 0 }]}
+                  onPress={() => {
+                    setShowMenu(false);
+                    onLogout();
+                  }}
+                >
+                  <Text style={styles.menuItemText}>🚪 Cerrar sesión</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+        </View>
+      </View>
+
+      {showChangeCredentials && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>🔑 Cambiar usuario/contraseña</Text>
+          <Text style={styles.label}>Contraseña actual</Text>
+          <PasswordField
+            value={currentPasswordInput}
+            onChangeText={setCurrentPasswordInput}
+            placeholder="Contraseña actual"
+          />
+          <Text style={styles.label}>Nuevo usuario (opcional)</Text>
+          <TextInput
+            style={styles.input}
+            value={newUsername}
+            onChangeText={setNewUsername}
+            autoCapitalize="none"
+            placeholder="Dejar vacío para no cambiarlo"
+          />
+          <Text style={styles.label}>Nueva contraseña</Text>
+          <PasswordField value={newPassword} onChangeText={setNewPassword} placeholder="Nueva contraseña" />
+          <Text style={styles.label}>Confirmar nueva contraseña</Text>
+          <PasswordField
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            placeholder="Repetir nueva contraseña"
+          />
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <TouchableOpacity
+              style={[styles.secondaryButton, { backgroundColor: '#94a3b8' }]}
+              onPress={() => setShowChangeCredentials(false)}
+            >
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.exportButton, { backgroundColor: theme.primary }]}
+              onPress={handleChangeCredentialsInApp}
+            >
+              <Text style={styles.secondaryButtonText}>Guardar cambios</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {showThemeSettings && (
+      <View style={styles.card}>
+        <TouchableOpacity onPress={() => setShowThemeSettings((v) => !v)}>
+          <Text style={styles.cardTitle}>🎨 Personalizar colores ▲</Text>
+        </TouchableOpacity>
+
+        {showThemeSettings && (
+          <>
+            <Text style={styles.label}>Combinaciones rápidas</Text>
+            <View style={styles.presetsRow}>
+              {PRESET_THEMES.map((preset) => (
+                <TouchableOpacity
+                  key={preset.name}
+                  style={[styles.presetSwatch, { backgroundColor: preset.primary }]}
+                  onPress={() => persistTheme({ background: preset.background, primary: preset.primary, secondary: preset.secondary })}
+                >
+                  {theme.primary === preset.primary && theme.background === preset.background && (
+                    <Text style={styles.presetCheck}>✓</Text>
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity onPress={() => setUseFreePicker((v) => !v)} style={{ marginTop: 8 }}>
+              <Text style={styles.linkText}>{useFreePicker ? 'Ocultar selector libre' : 'Elegir color libre'}</Text>
+            </TouchableOpacity>
+
+            {useFreePicker && (
+              <View style={{ marginTop: 10 }}>
+                <Text style={styles.miniLabel}>Fondo</Text>
+                <HueSlider
+                  hue={hexToHue(theme.background)}
+                  onChange={(hue) => persistTheme({ ...theme, background: backgroundFromHue(hue) })}
+                />
+                <Text style={styles.miniLabel}>Acento principal (título, botón, tarjetas)</Text>
+                <HueSlider
+                  hue={hexToHue(theme.primary)}
+                  onChange={(hue) => persistTheme({ ...theme, primary: accentFromHue(hue) })}
+                />
+                <Text style={styles.miniLabel}>Botones secundarios</Text>
+                <HueSlider
+                  hue={hexToHue(theme.secondary)}
+                  onChange={(hue) => persistTheme({ ...theme, secondary: accentFromHue(hue) })}
+                />
+              </View>
+            )}
+
+            <TouchableOpacity onPress={resetThemeToFactory} style={{ marginTop: 14 }}>
+              <Text style={styles.resetLinkText}>Restablecer a valores de fábrica</Text>
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+      )}
 
       {enabled === false && (
         <Text style={styles.warnText}>
@@ -629,7 +965,7 @@ export default function NfcReaderScreen() {
       )}
 
       <TouchableOpacity
-        style={[styles.button, scanning && !continuousScan && styles.buttonDisabled]}
+        style={[styles.button, { backgroundColor: theme.primary }, scanning && !continuousScan && styles.buttonDisabled]}
         onPress={handleScanButtonPress}
         disabled={scanning && !continuousScan}
       >
@@ -720,9 +1056,45 @@ export default function NfcReaderScreen() {
             ))}
 
             {editingTemplateId === null ? (
-              <TouchableOpacity style={styles.saveButton} onPress={startNewTemplate}>
-                <Text style={styles.buttonText}>+ Nueva plantilla</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity style={styles.saveButton} onPress={startNewTemplate}>
+                  <Text style={styles.buttonText}>+ Nueva plantilla</Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+                  <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: theme.secondary }]} onPress={exportTemplates}>
+                    <Text style={styles.secondaryButtonText}>Exportar plantillas</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={importTemplates}>
+                    <Text style={styles.secondaryButtonText}>Importar plantillas</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity onPress={() => setShowPasteImport((v) => !v)} style={{ marginTop: 10 }}>
+                  <Text style={styles.linkText}>
+                    {showPasteImport ? 'Ocultar' : '¿No funciona el selector de archivos? Pegar JSON a mano'}
+                  </Text>
+                </TouchableOpacity>
+
+                {showPasteImport && (
+                  <View style={{ marginTop: 8 }}>
+                    <Text style={styles.label}>
+                      Pegá acá el contenido del archivo .json exportado (copialo desde Drive, un
+                      mail, WhatsApp, etc.)
+                    </Text>
+                    <TextInput
+                      style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
+                      value={pasteJsonText}
+                      onChangeText={setPasteJsonText}
+                      placeholder='{"templates": [...]}'
+                      multiline
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity style={styles.saveButton} onPress={importTemplatesFromPastedText}>
+                      <Text style={styles.buttonText}>Importar JSON pegado</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </>
             ) : (
               <View style={styles.templateForm}>
                 <Text style={styles.label}>Nombre de la plantilla</Text>
@@ -809,7 +1181,7 @@ export default function NfcReaderScreen() {
                   <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: '#94a3b8' }]} onPress={cancelTemplateForm}>
                     <Text style={styles.secondaryButtonText}>Cancelar</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.exportButton} onPress={saveTemplateForm}>
+                  <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={saveTemplateForm}>
                     <Text style={styles.secondaryButtonText}>Guardar plantilla</Text>
                   </TouchableOpacity>
                 </View>
@@ -904,15 +1276,18 @@ export default function NfcReaderScreen() {
             cada sensor directamente en su tarjeta.
           </Text>
           <TouchableOpacity onPress={toggleSelectAll} style={{ marginBottom: 10 }}>
-            <Text style={styles.mono}>{allSelected ? '☑' : '☐'} Seleccionar todos</Text>
+            <Text>
+              <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
+              <Text style={styles.mono}> Seleccionar todos</Text>
+            </Text>
           </TouchableOpacity>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-            <TouchableOpacity style={styles.secondaryButton} onPress={generateKeys}>
+            <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: theme.secondary }]} onPress={generateKeys}>
               <Text style={styles.secondaryButtonText}>
                 {selectedCount === 0 ? 'Generar App Key (todos)' : `Generar App Key (${selectedCount} sel.)`}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.exportButton} onPress={exportToFile}>
+            <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={exportToFile}>
               <Text style={styles.secondaryButtonText}>Exportar CSV → Drive</Text>
             </TouchableOpacity>
           </View>
@@ -924,8 +1299,8 @@ export default function NfcReaderScreen() {
         return (
           <View key={i} style={[styles.historyItem, selected[i] && styles.historyItemSelected]}>
             <View style={styles.historyCompactRow}>
-              <TouchableOpacity onPress={() => toggleSelected(i)}>
-                <Text style={styles.mono}>{selected[i] ? '☑' : '☐'}</Text>
+              <TouchableOpacity onPress={() => toggleSelected(i)} style={{ padding: 4 }}>
+                <Text style={styles.checkboxGlyph}>{selected[i] ? '☑' : '☐'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ flex: 1 }}
@@ -1009,11 +1384,12 @@ export default function NfcReaderScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 20, paddingBottom: 60 },
+  container: { padding: 20, paddingBottom: 60, backgroundColor: '#faf5fc' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
-  title: { fontSize: 20, fontWeight: '700', marginBottom: 16, color: '#0f172a' },
+  headerLogo: { width: '55%', height: 34, alignSelf: 'center', marginBottom: 12 },
+  title: { fontSize: 20, fontWeight: '700', marginBottom: 16, color: '#6b1b8f' },
   button: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#6b1b8f',
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
@@ -1051,6 +1427,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontWeight: '700', marginBottom: 8, fontSize: 15, color: '#0f172a' },
   mono: { fontFamily: 'monospace', fontSize: 12, color: '#334155', marginBottom: 2 },
+  checkboxGlyph: { fontSize: 20, color: '#334155' },
   label: { fontSize: 12, color: '#64748b', marginTop: 10, marginBottom: 4 },
   miniLabel: { fontSize: 11, color: '#64748b', marginTop: 6, marginBottom: 2 },
   linkText: { color: '#2563eb', fontSize: 13, fontWeight: '600' },
@@ -1151,4 +1528,38 @@ const styles = StyleSheet.create({
   },
   smallButtonDanger: { backgroundColor: '#dc2626' },
   smallButtonText: { color: '#fff', fontSize: 11, fontWeight: '600' },
+  menuDropdown: {
+    position: 'absolute',
+    top: 40,
+    right: 0,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    paddingVertical: 4,
+    minWidth: 220,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+    zIndex: 10,
+  },
+  menuItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  menuItemText: { fontSize: 14, color: '#0f172a' },
+  resetLinkText: { color: '#94a3b8', fontSize: 12 },
+  presetsRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  presetSwatch: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.15)',
+  },
+  presetCheck: { color: '#fff', fontWeight: '700' },
 });

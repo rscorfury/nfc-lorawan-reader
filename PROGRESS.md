@@ -1,6 +1,6 @@
 # Avances — NFC LoRaWAN Reader (Milesight EM300-DI-915M)
 
-**Versión actual: `v1.3.0`** (ver [Versionado](#versionado--cómo-volver-atrás) más abajo).
+**Versión actual: `v1.4.0`** (ver [Versionado](#versionado--cómo-volver-atrás) más abajo).
 
 App Expo/React Native standalone para leer, registrar y preparar para importación masiva
 sensores Milesight EM300-DI-915M vía NFC, sin depender del enlace LoRaWAN.
@@ -109,6 +109,89 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   tocar); debe ser un comando propietario de Milesight o un estado interno de firmware.
   Sigue siendo un paso manual en ToolBox después de grabar cada sensor con el template.
 
+### Nuevo (2026-07-16): login, exportar/importar plantillas, personalización visual
+- **Pantalla de login** (`screens/LoginScreen.js`): usuario/contraseña de fábrica
+  `admin` / `xiriox3000`, guardados en AsyncStorage (`auth.js`, clave `nfc_auth_credentials`).
+  La sesión queda guardada (`App.js`, clave `nfc_auth_session`) — no vuelve a pedir login en
+  cada apertura, solo al cerrar sesión explícitamente. Campos de contraseña con botón de
+  "ojo" (mostrar/ocultar, ícono `Ionicons eye-outline`/`eye-off-outline`, no emoji) y teclado
+  en minúsculas fijas (`autoCapitalize="none"`). Cambiar usuario/contraseña pide la
+  contraseña actual como confirmación (tanto desde el login como, ahora, desde el menú ☰ de
+  la pantalla principal sin tener que cerrar sesión). Link "Restablecer a valores de fábrica"
+  para recuperar acceso si se olvida una contraseña personalizada — el cartel de
+  confirmación **no** muestra la contraseña en pantalla.
+- **Exportar/Importar plantillas** (JSON) para llevarlas de un celular a otro sin volver a
+  tipear todo:
+  - Exportar: botón que comparte un `.json` con todas las plantillas vía el selector nativo
+    de Android (Drive, WhatsApp, etc.) — usa `expo-file-system` + `expo-sharing`, sin
+    dependencias nuevas.
+  - Importar por selector de archivos (`expo-document-picker`, agregado 2026-07-15): en
+    celulares MIUI puede toparse con el picker de Android roto (ver hallazgo abajo) —
+    funciona normal en la mayoría de los demás celulares.
+  - Importar pegando el JSON a mano (texto plano): respaldo que funciona en cualquier
+    celular sin depender de ningún selector del sistema.
+  - **Importar recibiendo un "Compartir" desde otra app** (`expo-share-intent@2.0.0`,
+    fijado a esa versión — es la última compatible con Expo SDK 51; el proyecto usa `~51`):
+    la app aparece como destino en el menú "Compartir" de Android (igual que Drive/WhatsApp)
+    — desde Drive: mantener presionado el archivo → Compartir → elegir esta app, y se
+    importa solo. Es el mecanismo recomendado para MIUI cuando el selector de archivos está
+    roto. Requiere declarar un `scheme` en `app.json` (se usó `nfclorawanreader`) y una
+    sección `ios.bundleIdentifier` aunque el proyecto sea solo Android (el plugin del paquete
+    revienta en `expo prebuild` si `config.ios` no existe — ver Notas técnicas).
+    - Los archivos compartidos desde Drive llegan como URI `content://`, no `file://` —
+      `expo-file-system`'s `readAsStringAsync` no sabe leer ese esquema (`Unsupported
+      scheme`), y el `fetch()` de React Native tampoco en esta versión de RN (`Failed to
+      construct 'Response': status 0`). Sí funciona `FileSystem.copyAsync({from, to})`, que
+      internamente usa el `ContentResolver` de Android para `content://` — se copia al caché
+      local y de ahí se lee normal.
+    - Bug encontrado y arreglado: al volver de compartir, el cambio de estado de la app
+      (background → active) dispara un refresco interno de `expo-share-intent` que podía
+      reprocesar el mismo contenido dos veces (plantilla duplicada). Se agregó una guarda por
+      "firma" del contenido ya procesado (`lastProcessedShareRef`) para ignorarlo si se repite.
+  - Import común a los tres métodos: genera IDs nuevos (no pisa plantillas existentes con el
+    mismo id) pero conserva el `nextIndex` tal cual viene en el archivo, para que la
+    numeración de Device Name siga donde quedó en el otro celular.
+- **Identidad visual Xiriox**: logo (`assets/xiriox-logo.png`) en el login y en el header de
+  la pantalla principal. Login con fondo degradado morado→negro (`expo-linear-gradient`).
+  Pantalla principal con fondo lavanda muy claro y acentos morados en título/botones
+  principales — colores definidos en `theme.js` (`FACTORY_THEME`).
+- **Personalizar colores** (menú ☰ → 🎨): combinaciones predefinidas (Xiriox, Azul, Verde,
+  Gris, Vino) o selector libre por matiz (`components/HueSlider.js` — franja arcoíris +
+  arrastre con `PanResponder`, sin librería de color picker nueva; usa `expo-linear-gradient`
+  que ya estaba instalado). El selector libre fija saturación/luminosidad según el rol del
+  color (fondo siempre queda claro, acentos siempre quedan legibles con texto blanco encima)
+  para que no se puedan armar combinaciones ilegibles. Se guarda en AsyncStorage
+  (`nfc_theme_colors`) con opción "Restablecer a valores de fábrica".
+- **Menú ☰** arriba a la derecha de la pantalla principal, agrupa "Personalizar colores",
+  "Cambiar usuario/contraseña" y "Cerrar sesión" (antes esto último era un link suelto).
+- Checkboxes de "Seleccionar todos" y de cada sensor del historial agrandados (mejor
+  legibilidad/tacto).
+- Se probó y **descartó** un buscador de texto en el historial (se agregó y se sacó de nuevo
+  a pedido — no llegó a quedar en la versión final).
+
+### Hallazgo: selector de archivos de Android roto en MIUI (2026-07-16)
+En al menos un celular Xiaomi/MIUI (Redmi/POCO, codename `surya`), el selector nativo de
+Android para **elegir** un archivo (`ACTION_OPEN_DOCUMENT`, el que usa
+`expo-document-picker`) queda limitado a la pestaña "Reciente" — sin navegación a Drive,
+almacenamiento interno, ni resultados de búsqueda más allá de lo ya abierto antes. Se
+investigó a fondo:
+- La causa original era un crash: Microsoft OneDrive (instalado en el celular) tiene un
+  content provider roto (`com.microsoft.skydrive.content.StorageAccessProvider`) que
+  crashea `com.android.documentsui` al intentar enumerar todas las raíces de almacenamiento
+  disponibles — eso también arrastraba a la app abajo (`Force finishing activity`).
+  **Desinstalar OneDrive** eliminó el crash.
+- Sin el crash, el selector sigue sin mostrar Drive ni permitir navegar — parece ser una
+  limitación propia de esta versión de DocumentsUI en MIUI (no hay swipe-desde-el-borde, ni
+  ícono de menú/hamburguesa, ni root switcher visible). `uiautomator dump` tampoco funciona
+  en este equipo (bug conocido de MIUI con `MiuiMultiWindowAdapter`/`Display.getSize()`).
+- **No es arreglable desde el código de la app**: `expo-document-picker` usa siempre
+  `ACTION_OPEN_DOCUMENT` (confirmado leyendo `DocumentPickerModule.kt`), no hay forma de
+  pedirle que use otro mecanismo. La solución práctica fue no depender de este selector en
+  absoluto para este celular — ver "Importar plantillas" arriba (recibir por "Compartir" es
+  el método recomendado; pegar el JSON a mano es el respaldo universal).
+- Otros celulares (sin este bug de MIUI) deberían poder seguir usando "Importar plantillas"
+  (el botón con el selector de archivos) con normalidad.
+
 ### Entorno de desarrollo (2026-07-15)
 - Se armó build local (sin depender de la nube de Expo, mucho más rápido para iterar):
   JDK 17 (Temurin) + Android SDK (`C:\Android`, platform-tools + Android 34 + build-tools
@@ -122,9 +205,65 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
   interferencia de algún servicio de monitoreo/backup sobre esa carpeta puntual, no de
   Windows Defender ni de Acceso controlado a carpetas, ambos confirmados apagados).
   **Ojo**: por este motivo el proyecto activo para desarrollo vive en `C:\dev\nfc-lorawan-
-  reader`, no en `Desktop\nfc-lorawan-reader` — hay que sincronizar manualmente los cambios
-  entre las dos copias (o migrar del todo a `C:\dev` en algún momento) hasta que se
-  resuelva o se decida un único directorio de trabajo.
+  reader`, no en `Desktop\nfc-lorawan-reader`.
+
+### Flujo de trabajo PC ↔ celular (para trabajar igual en cualquier PC)
+
+Para que el mismo flujo funcione en cualquier PC nueva (no solo la de oficina), hace falta
+tener instalado localmente: Node.js + git, JDK 17, y el Android SDK con `ANDROID_HOME` /
+`ANDROID_SDK_ROOT` apuntando a la carpeta real del SDK (confirmado 2026-07-15: en la PC de
+`C:\dev` es `C:\Android\sdk` — la carpeta `sdk` adentro de `C:\Android`, no `C:\Android` a
+secas). Con eso, hay dos modos de trabajo distintos según qué se haya cambiado:
+
+1. **Cambio de JS/UI** (la gran mayoría de las veces — pantallas, lógica, estilos): con el
+   dev-client ya instalado en el celular desde antes, alcanza con correr
+   `npx expo start --dev-client` en la PC y tener el celular en la misma red (LAN o
+   Tailscale, usando la IP que muestra Metro). Los cambios se ven al instante, sin recompilar
+   ni reinstalar nada — así se trabajaba de forma remota en la PC de oficina, y es el mismo
+   flujo acá.
+2. **Cambio que agrega o toca un módulo NATIVO** (cualquier paquete instalado con
+   `npx expo install` que traiga código Android/iOS propio — ej. `expo-document-picker`,
+   agregado el 2026-07-15 para importar plantillas): el dev-client instalado NO lo tiene
+   embebido todavía. Hace falta recompilar **una sola vez** con `npx expo run:android` (con
+   el celular conectado por USB) para que el módulo nuevo quede instalado; después de eso se
+   vuelve al modo 1 para seguir iterando JS sin recompilar.
+
+Antes de compilar, conviene chequear con `adb devices -l` que el celular aparezca como
+`device` (no `unauthorized` ni vacío) — si no aparece, revisar el cable, que "Depuración USB"
+esté activada, y aceptar en el celular el diálogo "Confiar en esta PC".
+
+**Gotcha encontrado 2026-07-15** (al compilar desde un entorno sin terminal interactiva, ej.
+un script o un agente automatizado): `npx expo run:android --device <serial-de-adb>` falla
+con `CommandError: Could not find device with name: <serial>` — esa bandera espera un
+*nombre* de dispositivo y, sin terminal interactiva para mostrar el selector, no hay forma de
+resolverlo. Solución: exportar la variable de entorno `ANDROID_SERIAL=<serial>` (el mismo
+valor que muestra `adb devices`) y correr `npx expo run:android` **sin** `--device` — así
+apunta directo a ese celular sin pedir selección interactiva.
+
+**Más gotchas de build/Metro encontrados 2026-07-16**:
+- Si la descarga del NDK se corta a mitad (`Connection reset`), Gradle deja una carpeta
+  incompleta en `<SDK>\ndk\<versión>\` (sin `source.properties`) y **no** la vuelve a
+  descargar sola en el siguiente intento — falla con
+  `[CXX1101] NDK ... did not have a source.properties file`. Hay que borrar esa carpeta a
+  mano antes de reintentar.
+- Al reinstalar el APK con una firma (keystore de debug) distinta a la ya instalada en el
+  celular (típico si el `android/` nativo se regeneró desde cero, ej. con
+  `expo prebuild --clean`), falla con `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Hay que
+  desinstalar la versión vieja (`adb uninstall <package>`) antes de instalar la nueva — eso
+  borra los datos locales de la app (AsyncStorage) en el celular, así que conviene exportar
+  el historial/plantillas antes si hay algo que no se quiera perder.
+- Metro se queda con caché vieja de módulos varias veces en esta sesión (después de instalar
+  paquetes nuevos mientras Metro ya estaba corriendo, o entre ediciones rápidas de un mismo
+  archivo) — el síntoma es un error de bundling que no calza con el contenido real del
+  archivo en disco (línea equivocada, `Unable to resolve module` de un archivo que sí
+  existe). Solución: parar Metro, matar cualquier proceso que siga escuchando en el puerto
+  8081 (`Get-NetTCPConnection -LocalPort 8081` en PowerShell para encontrarlo), y arrancar
+  de nuevo con `npx expo start --dev-client --clear`.
+- El dev-client necesita el túnel USB activo para conectar a Metro por `localhost`
+  (`adb reverse tcp:8081 tcp:8081`) — si se reinstaló el APK o se reconectó el cable, hay que
+  rearmarlo. Para forzar que la app abra apuntando a Metro sin navegar el menú del
+  dev-launcher a mano: `adb shell am start -a android.intent.action.VIEW -d "exp+<slug>://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"`
+  (`<slug>` es el campo `slug` de `app.json`, no el `scheme`).
 
 ### Confirmado en terreno (2026-07-13, vía captura de la interfaz del gateway)
 - Application real: `Sensores de Planta Linea 0` (no `Sensores-lorawan-linea0`).
@@ -152,19 +291,41 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
       activado solo, y no hay forma de automatizarlo desde esta app (ver hallazgo arriba).
 - [ ] Configuración de red del gateway ya confirmada: servidor embebido (Embedded Network
       Server) habilitado, NetID `010203`, Channel Plan `AU915` canales 8-15.
-- [ ] Decidir un único directorio de trabajo (hoy hay dos copias: `Desktop\nfc-lorawan-
-      reader` y `C:\dev\nfc-lorawan-reader`) y comitear/subir a GitHub los cambios de hoy
-      (plantillas, escaneo continuo, fixes) — todavía no se subió nada de esta sesión.
+- [x] ~~Decidir un único directorio de trabajo y comitear/subir a GitHub los cambios de v1.3.0~~
+      — **resuelto 2026-07-15**: resultó que sí se había subido desde la PC de oficina (rama
+      `main` en GitHub ya tenía v1.3.0 pusheado y taggeado). Esta copia (`C:\dev\nfc-lorawan-
+      reader`) había quedado con el git parado en la rama vieja `master` (v1.2.0), con el
+      contenido de v1.3.0 ya en disco pero sin commitear — un desajuste de metadata de git,
+      no una pérdida de trabajo real. Se realineó esta copia a la rama `main` (mismo
+      contenido, sin tocar código). `C:\dev\nfc-lorawan-reader` sigue siendo el directorio de
+      trabajo activo.
+- [x] ~~Probar en terreno el export/import de plantillas~~ — **confirmado 2026-07-16**: los
+      tres métodos (selector de archivos, pegar JSON, recibir por "Compartir" desde Drive)
+      probados en el celular real; el de "Compartir" es el recomendado para MIUI (ver
+      hallazgo del selector roto, arriba).
+- [ ] Probar el login/cambio de credenciales y la personalización de colores con más
+      dispositivos/usuarios (solo probado en un celular hasta ahora).
+- [ ] Evaluar si conviene ofuscar la contraseña guardada en AsyncStorage (hoy queda en texto
+      plano) — por ahora es un gate liviano a nivel de dispositivo, no protección real de
+      datos sensibles, así que no se priorizó cifrarla.
 
 ## Estructura del proyecto
 
 ```
 nfc-lorawan-reader/
-├── App.js
-├── app.json          # incluye projectId real de EAS
+├── App.js            # decide login vs. pantalla principal según la sesión guardada
+├── app.json          # incluye projectId real de EAS, scheme, plugin de expo-share-intent
+├── auth.js           # credenciales de login (AsyncStorage) — compartido por login y menú ☰
+├── theme.js           # colores personalizables de la pantalla principal (fondo/acentos)
 ├── package.json
 ├── .npmrc            # ignore-scripts=true (necesario por un postinstall roto de una dependencia)
+├── assets/
+│   └── xiriox-logo.png
+├── components/
+│   ├── HueSlider.js      # selector de color libre (franja arcoíris + arrastre)
+│   └── PasswordField.js  # input de contraseña con botón de mostrar/ocultar
 ├── screens/
+│   ├── LoginScreen.js
 │   └── NfcReaderScreen.js
 └── services/
     └── nfcService.js # lectura/escritura NFC, parseo EUI/SN, generación de App Key
@@ -219,6 +380,12 @@ Historial de versiones:
   Application, Payload Codec, fPort, App Key); escaneo continuo; historial compacto con
   eliminar sensor individual; export CSV exige Dev EUI; fix de conflicto NFC con Milesight
   ToolBox; confirmada en terreno la carga masiva al gateway UG67 (agrega sin borrar).
+- `v1.4.0` — pantalla de login (usuario/contraseña de fábrica, cambio de credenciales, reset
+  a valores de fábrica); exportar/importar plantillas entre celulares (selector de archivos,
+  pegar JSON, o recibir por "Compartir" desde Drive — el recomendado en celulares MIUI con el
+  selector de archivos roto); identidad visual Xiriox (logo, fondo degradado en login, acento
+  de color en la pantalla principal); personalización de colores (presets o selector libre)
+  con reset a fábrica; menú ☰ que agrupa colores/credenciales/cerrar sesión.
 
 ## Notas técnicas relevantes
 
@@ -229,3 +396,16 @@ Historial de versiones:
   `--ignore-scripts` / `.npmrc` con `ignore-scripts=true`.
 - Expo Go no sirve para esta app — requiere development build (`expo-dev-client`) porque usa
   módulos nativos (NFC).
+- `expo-share-intent` está fijado a la versión `2.0.0` a propósito — es la última compatible
+  con Expo SDK 51 (según la tabla de versiones del propio paquete); versiones más nuevas
+  piden SDK 52+. Su plugin de `expo prebuild` también necesita `ios.bundleIdentifier` definido
+  en `app.json` aunque el proyecto sea solo Android (si no, revienta con
+  `Cannot read properties of undefined (reading 'bundleIdentifier')`) — se puso un valor
+  cualquiera (`cl.xiriox.nfclorawanreader`, igual al package de Android) sin que eso habilite
+  ni implique soporte real de iOS.
+- El editado de la imagen del logo (subir saturación/contraste) se hizo con `jimp`, instalado
+  temporalmente con `npm install --no-save jimp` y desinstalado después (`npm install` sin
+  argumentos, que poda lo que no está en `package.json`) — no queda como dependencia del
+  proyecto. **Ojo**: no hay respaldo en git de versiones anteriores del logo — si se vuelve a
+  editar la imagen, conviene guardar una copia aparte antes (un ajuste de brillo mal calculado
+  puede arruinarla sin forma de volver atrás).

@@ -2,11 +2,15 @@
   "expo": {
     "name": "NFC LoRaWAN Reader",
     "slug": "nfc-lorawan-reader",
-    "version": "1.3.0",
+    "version": "1.4.0",
+    "scheme": "nfclorawanreader",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "splash": {
       "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "bundleIdentifier": "cl.xiriox.nfclorawanreader"
     },
     "android": {
       "package": "cl.xiriox.nfclorawanreader",
@@ -19,6 +23,12 @@
           "nfcPermission": "Esta app necesita acceso a NFC para leer los sensores Milesight EM300-DI-915M.",
           "selectIdentifiers": [],
           "systemCodes": []
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["text/plain", "application/json"]
         }
       ]
     ],
