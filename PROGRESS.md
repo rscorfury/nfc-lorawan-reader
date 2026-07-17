@@ -385,7 +385,9 @@ Historial de versiones:
   pegar JSON, o recibir por "Compartir" desde Drive — el recomendado en celulares MIUI con el
   selector de archivos roto); identidad visual Xiriox (logo, fondo degradado en login, acento
   de color en la pantalla principal); personalización de colores (presets o selector libre)
-  con reset a fábrica; menú ☰ que agrupa colores/credenciales/cerrar sesión.
+  con reset a fábrica; menú ☰ que agrupa colores/credenciales/cerrar sesión; reglas del
+  agente agregadas al flujo de desarrollo para mantener sincronización multientorno y
+  documentación del progreso.
 
 ## Notas técnicas relevantes
 
