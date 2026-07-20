@@ -28,7 +28,7 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": ["text/plain", "application/json"]
+          "androidIntentFilters": ["text/plain", "application/json", "text/csv", "text/comma-separated-values"]
         }
       ]
     ],

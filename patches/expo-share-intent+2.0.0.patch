@@ -1,0 +1,21 @@
+diff --git a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
+index ef015ec..0f8b830 100644
+--- a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
++++ b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
+@@ -89,7 +89,15 @@ class ExpoShareIntentModule : Module() {
+ 
+         fun handleShareIntent(intent: Intent) {
+             if (intent.type == null) return
+-            if (intent.type!!.startsWith("text")) {
++            // Algunos mimeTypes de archivo (ej. "text/csv") empiezan con "text" igual que
++            // "text/plain", pero se comparten como archivo real por EXTRA_STREAM, no como texto
++            // por EXTRA_TEXT (confirmado con Google Drive compartiendo un .csv). Por eso, para
++            // ACTION_SEND, nos fijamos primero si hay un EXTRA_STREAM de verdad antes de asumir
++            // por el mimeType que es un texto plano — así "text/csv" cae en la rama de archivo
++            // cuando corresponde, igual que "application/json" ya hacía antes.
++            val hasStreamExtra = intent.action == Intent.ACTION_SEND &&
++                intent.parcelable<Uri>(Intent.EXTRA_STREAM) != null
++            if (intent.type!!.startsWith("text") && !hasStreamExtra) {
+                 // text / urls
+                 if (intent.action == Intent.ACTION_SEND) {
+                     notifyShareIntent(mapOf(

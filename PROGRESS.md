@@ -169,6 +169,60 @@ Parte de [oee-congelados-sv] (proyecto Blumar San Vicente).
 - Se probó y **descartó** un buscador de texto en el historial (se agregó y se sacó de nuevo
   a pedido — no llegó a quedar en la versión final).
 
+### Nuevo (2026-07-20): importar historial desde CSV
+- **Importar CSV → Historial**: permite retomar en un celular nuevo que no tiene historial
+  propio pero sí un `.csv` ya exportado desde otro celular (o descargado del gateway). Usa el
+  mismo formato de columnas que ya exporta la app
+  (`name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,devaddr,nwkskey,appskey`).
+  Tres métodos, igual que el import de plantillas: selector de archivos
+  (`expo-document-picker`), pegar el CSV a mano, o recibir por "Compartir" desde otra app — el
+  receptor de "Compartir" ahora distingue solo por forma del contenido (empieza con `{`/`[` →
+  plantillas JSON; primera línea con `deveui` → historial CSV) si es JSON de plantillas o CSV
+  de historial, ya que el mimeType que llega desde otras apps (Drive, WhatsApp) no siempre es
+  confiable.
+  - Deduplica por Dev EUI (mismo criterio que la lectura NFC en vivo): omite filas ya
+    presentes en el historial local y filas repetidas dentro del propio archivo, informando
+    cuántas se omitieron.
+  - El SN no viene en el CSV (esa columna no existe en el formato del gateway) — queda vacío
+    en los sensores importados, igual que ya se mostraba "—" para sensores sin SN.
+  - Parser CSV propio (`parseCsvLine`/`parseCsvToRows` en `screens/NfcReaderScreen.js`, RFC
+    4180 básico: comillas y comas escapadas) — probado a mano contra 3 CSVs reales del
+    proyecto, incluyendo uno exportado directo del gateway (columnas vacías caen a los
+    defaults `EM300-DI`/`85` como ya hacía el export).
+  - **Confirmado en dispositivo real (2026-07-20)**: probado en un celular Xiaomi/MIUI (mismo
+    equipo `surya` del hallazgo de abajo) con historial vacío — los 3 métodos de import
+    quedaron así:
+    - **"Pegar CSV a mano"**: funciona siempre, es el método recomendado en celulares MIUI.
+    - **Selector de archivos**: mismo bug ya documentado del selector roto en MIUI (limitado a
+      "Reciente", que ni siquiera lista archivos copiados por cable/adb ya que esa pestaña solo
+      indexa archivos ya abiertos antes por alguna app) — no es arreglable desde el código de
+      esta app.
+    - **Recibir por "Compartir"**: funciona el mecanismo (agregado `text/csv` y
+      `text/comma-separated-values` a `androidIntentFilters` en `app.json`, además de
+      `text/plain`/`application/json` que ya estaban — requiere recompilar nativo, no alcanza
+      con Metro solo). Confirmado con logs de `expo-share-intent` (`options.debug`) que el
+      import en sí funciona perfecto una vez que el contenido llega bien a la app.
+      - **Bug real encontrado y arreglado con un parche**: compartir un `.csv` desde Google
+        Drive llegaba como texto vacío (`{ type: 'text', text: null }`) en vez del archivo
+        adjunto — pero **no era un límite de Drive**, era un bug de `expo-share-intent`
+        (confirmado leyendo `ExpoShareIntentModule.kt`): decide si un intent es "texto" o
+        "archivo" mirando si el mimeType empieza con la palabra `"text"` — y `text/csv`
+        empieza con `"text"` igual que `text/plain`, así que caía por error en la rama de
+        texto (lee `EXTRA_TEXT`, que Drive no llena) en vez de la rama de archivo (lee
+        `EXTRA_STREAM`, donde sí estaba el archivo real). Por eso `application/json` (no
+        empieza con "text") siempre funcionó bien y `text/csv` no. Arreglado con un parche
+        (`patches/expo-share-intent+2.0.0.patch`, vía `patch-package`) que revisa primero si
+        hay un `EXTRA_STREAM` real antes de asumir por el mimeType que es texto plano.
+        **Importante**: como el proyecto usa `ignore-scripts=true` en `.npmrc`, el
+        `postinstall` que aplica el parche solo no corre solo — después de
+        `npm install --ignore-scripts` hay que correr `npx patch-package` a mano (o
+        `npm run postinstall`). El parche toca código nativo Kotlin, así que después de
+        aplicarlo hace falta recompilar con `expo run:android` (no alcanza con Metro).
+      - **Confirmado en terreno (2026-07-20)**: recompilado con el parche aplicado y probado
+        compartiendo un CSV real desde Drive (`historial_sensores_ug67_...csv`, con sensores
+        reales `EM300-DI011/012/013`) en el mismo celular MIUI (`surya`) — se importaron los 3
+        sensores correctamente al historial. Arreglo confirmado de punta a punta.
+
 ### Hallazgo: selector de archivos de Android roto en MIUI (2026-07-16)
 En al menos un celular Xiaomi/MIUI (Redmi/POCO, codename `surya`), el selector nativo de
 Android para **elegir** un archivo (`ACTION_OPEN_DOCUMENT`, el que usa
@@ -308,6 +362,9 @@ apunta directo a ese celular sin pedir selección interactiva.
 - [ ] Evaluar si conviene ofuscar la contraseña guardada en AsyncStorage (hoy queda en texto
       plano) — por ahora es un gate liviano a nivel de dispositivo, no protección real de
       datos sensibles, así que no se priorizó cifrarla.
+- [ ] Probar en terreno "Importar CSV → Historial" (agregado 2026-07-20) en un celular real sin
+      historial previo, con un CSV exportado de otro celular — por ahora solo probado el
+      parseo por separado, no el flujo completo en dispositivo.
 
 ## Estructura del proyecto
 

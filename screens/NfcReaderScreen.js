@@ -57,6 +57,45 @@ const EMPTY_TEMPLATE_FORM = {
   appKey: DEFAULT_APP_KEY,
 };
 
+// Parser CSV mínimo (RFC 4180): soporta campos entre comillas con comas y comillas escapadas
+// (""), que es como esta misma app y el gateway UG67 exportan cada celda.
+function parseCsvLine(line) {
+  const values = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += c;
+      }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ',') {
+      values.push(cur);
+      cur = '';
+    } else {
+      cur += c;
+    }
+  }
+  values.push(cur);
+  return values;
+}
+
+function parseCsvToRows(text) {
+  return text
+    .split(/\r\n|\n|\r/)
+    .filter((l) => l.trim().length > 0)
+    .map(parseCsvLine);
+}
+
 function OptionChips({ options, value, onSelect }) {
   return (
     <View style={styles.chipsRow}>
@@ -111,6 +150,8 @@ export default function NfcReaderScreen({ onLogout }) {
   const [showLastReading, setShowLastReading] = useState(true);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteJsonText, setPasteJsonText] = useState('');
+  const [showPasteCsvImport, setShowPasteCsvImport] = useState(false);
+  const [pasteCsvText, setPasteCsvText] = useState('');
 
   const [theme, setTheme] = useState(FACTORY_THEME);
   const [showThemeSettings, setShowThemeSettings] = useState(false);
@@ -371,6 +412,119 @@ export default function NfcReaderScreen({ onLogout }) {
     }
   }, [pasteJsonText, applyImportedTemplatesJson]);
 
+  // Interpreta un CSV con el mismo formato que exporta esta app (o el propio gateway UG67:
+  // name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,...) y agrega
+  // los sensores encontrados al historial local. Pensado para retomar en un celular nuevo que
+  // no tiene historial propio, pero sí un CSV ya exportado desde otro celular (o descargado
+  // del gateway). No trae el SN (esa columna no existe en el CSV del gateway) — queda vacío,
+  // igual que ya se muestra "—" para sensores sin SN en el historial.
+  const applyImportedHistoryCsv = useCallback(
+    async (rawText) => {
+      const rows = parseCsvToRows(rawText);
+      if (rows.length < 2) {
+        Alert.alert('Archivo vacío', 'Este CSV no tiene filas de sensores.');
+        return;
+      }
+      const header = rows[0].map((h) => h.trim().toLowerCase());
+      const euiIdx = header.indexOf('deveui');
+      if (euiIdx === -1) {
+        Alert.alert('Archivo inválido', 'Este CSV no tiene columna "deveui" — no parece un export de sensores.');
+        return;
+      }
+      const idx = {
+        name: header.indexOf('name'),
+        description: header.indexOf('description'),
+        deviceprofile: header.indexOf('deviceprofile'),
+        application: header.indexOf('application'),
+        payloadcodec: header.indexOf('payloadcodec'),
+        fport: header.indexOf('fport'),
+        appkey: header.indexOf('appkey'),
+      };
+
+      // Mismo criterio de duplicado que usa la lectura NFC: por Dev EUI, sin importar
+      // mayúsculas/minúsculas. Evita repetir un sensor ya presente en este celular y también
+      // filas repetidas dentro del propio archivo.
+      const existingEuis = new Set(history.map((h) => (h.eui || '').trim().toUpperCase()));
+      const importedEuis = new Set();
+      const imported = [];
+      let skipped = 0;
+
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        const rawEui = euiIdx >= 0 ? row[euiIdx] : '';
+        const eui = (rawEui || '').trim().toUpperCase();
+        if (!eui || existingEuis.has(eui) || importedEuis.has(eui)) {
+          if (eui) skipped++;
+          continue;
+        }
+        importedEuis.add(eui);
+        imported.push({
+          eui,
+          sn: '',
+          deviceName: idx.name >= 0 ? row[idx.name] || '' : '',
+          description: idx.description >= 0 ? row[idx.description] || '' : '',
+          deviceProfile: idx.deviceprofile >= 0 ? row[idx.deviceprofile] || '' : '',
+          applicationName: idx.application >= 0 ? row[idx.application] || '' : '',
+          payloadCodec: (idx.payloadcodec >= 0 && row[idx.payloadcodec]) || 'EM300-DI',
+          fPort: (idx.fport >= 0 && row[idx.fport]) || '85',
+          appKey: idx.appkey >= 0 ? row[idx.appkey] || '' : '',
+          savedAt: new Date().toISOString(),
+        });
+      }
+
+      if (imported.length === 0) {
+        Alert.alert(
+          'Nada nuevo',
+          skipped > 0
+            ? `Los ${skipped} sensor(es) del archivo ya estaban en el historial.`
+            : 'No se encontraron sensores válidos (con Dev EUI) en el archivo.'
+        );
+        return;
+      }
+
+      await persistHistory([...imported, ...history].slice(0, 500));
+      Alert.alert(
+        'Listo',
+        `Se importaron ${imported.length} sensor(es).` +
+          (skipped > 0 ? ` ${skipped} ya estaban en el historial y se omitieron.` : '')
+      );
+    },
+    [history, persistHistory]
+  );
+
+  const importHistoryCsv = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const fileUri = result.assets?.[0]?.uri;
+      if (!fileUri) return;
+
+      const content = await FileSystem.readAsStringAsync(fileUri);
+      await applyImportedHistoryCsv(content);
+    } catch (e) {
+      Alert.alert('No se pudo importar', e.message);
+    }
+  }, [applyImportedHistoryCsv]);
+
+  // Mismo respaldo que existe para las plantillas: pegar el CSV a mano cuando el selector de
+  // archivos no funciona bien (ver hallazgo de MIUI en PROGRESS.md).
+  const importHistoryCsvFromPastedText = useCallback(async () => {
+    if (!pasteCsvText.trim()) {
+      Alert.alert('Vacío', 'Pegá el contenido del archivo CSV primero.');
+      return;
+    }
+    try {
+      await applyImportedHistoryCsv(pasteCsvText);
+      setPasteCsvText('');
+      setShowPasteCsvImport(false);
+    } catch (e) {
+      Alert.alert('No se pudo importar', 'El texto pegado no es un CSV válido. Detalle: ' + e.message);
+    }
+  }, [pasteCsvText, applyImportedHistoryCsv]);
+
   // Apps como Drive comparten el archivo como URI "content://" en vez de una ruta local
   // "file://" — expo-file-system no puede leer ese esquema directo con readAsStringAsync
   // ("Unsupported scheme"), y el fetch() de RN tampoco lo resuelve bien en Android (rompe al
@@ -406,14 +560,33 @@ export default function NfcReaderScreen({ onLogout }) {
           Alert.alert('Nada para importar', 'No se encontró texto ni archivo en lo compartido.');
           return;
         }
-        await applyImportedTemplatesJson(rawText);
+        // Lo compartido puede ser un JSON de plantillas o un CSV de historial (ej. exportado
+        // desde otro celular) — se distingue por forma de contenido en vez de por mimeType,
+        // que no siempre llega confiable desde otras apps (Drive, WhatsApp, etc.).
+        const trimmed = rawText.trim();
+        const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+        const firstLine = (trimmed.split(/\r\n|\n|\r/)[0] || '').toLowerCase();
+        if (looksLikeJson) {
+          await applyImportedTemplatesJson(rawText);
+        } else if (firstLine.includes('deveui')) {
+          await applyImportedHistoryCsv(rawText);
+        } else {
+          Alert.alert('Contenido no reconocido', 'Lo compartido no es ni un JSON de plantillas ni un CSV de sensores.');
+        }
       } catch (e) {
-        Alert.alert('No se pudo importar', 'Lo compartido no es un JSON de plantillas válido. Detalle: ' + e.message);
+        Alert.alert('No se pudo importar', 'Lo compartido no es válido. Detalle: ' + e.message);
       } finally {
         resetShareIntent();
       }
     })();
-  }, [hasShareIntent, shareIntent, resetShareIntent, applyImportedTemplatesJson, readSharedFileAsText]);
+  }, [
+    hasShareIntent,
+    shareIntent,
+    resetShareIntent,
+    applyImportedTemplatesJson,
+    applyImportedHistoryCsv,
+    readSharedFileAsText,
+  ]);
 
   // --- Lectura NFC ---
 
@@ -1267,6 +1440,36 @@ export default function NfcReaderScreen({ onLogout }) {
           </TouchableOpacity>
         )}
       </View>
+
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+        <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={importHistoryCsv}>
+          <Text style={styles.secondaryButtonText}>Importar CSV → Historial</Text>
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity onPress={() => setShowPasteCsvImport((v) => !v)} style={{ marginBottom: 10 }}>
+        <Text style={styles.linkText}>
+          {showPasteCsvImport ? 'Ocultar' : '¿No funciona el selector de archivos? Pegar CSV a mano'}
+        </Text>
+      </TouchableOpacity>
+      {showPasteCsvImport && (
+        <View style={{ marginBottom: 10 }}>
+          <Text style={styles.label}>
+            Pegá acá el contenido del archivo .csv exportado desde otro celular (mismo formato
+            que usa "Exportar CSV → Drive").
+          </Text>
+          <TextInput
+            style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
+            value={pasteCsvText}
+            onChangeText={setPasteCsvText}
+            placeholder="name,description,deveui,deviceprofile,application,..."
+            multiline
+            autoCapitalize="none"
+          />
+          <TouchableOpacity style={styles.saveButton} onPress={importHistoryCsvFromPastedText}>
+            <Text style={styles.buttonText}>Importar CSV pegado</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {history.length > 0 && (
         <>

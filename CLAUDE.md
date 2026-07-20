@@ -14,4 +14,6 @@
 - Desarrollo local (Metro): `npx expo start --dev-client`
 - Compilar desarrollo a celular: `npx expo run:android` (usar solo si cambian dependencias nativas)
 - Compilar APK standalone (EAS): `npx eas-cli build --platform android --profile preview`
-- Instalación limpia: `npm install --ignore-scripts`
+- Instalación limpia: `npm install --ignore-scripts` seguido de `npx patch-package` (ignore-scripts
+  también bloquea el `postinstall` que aplicaría el parche solo — ver `patches/` y Notas técnicas
+  en PROGRESS.md).
