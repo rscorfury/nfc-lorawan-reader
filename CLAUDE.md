@@ -9,6 +9,7 @@
 2. **Lectura Selectiva:** NO leas archivos completos si puedes evitarlo. Pide al usuario la ruta exacta con `@` si necesitas analizar un archivo específico.
 3. **Guardado de Progreso:** Al terminar una tarea, actualiza el archivo `PROGRESS.md` con los avances y pendientes de la versión actual antes de sugerir un commit.
 4. **Sincronización:** Al finalizar, ofrécete a realizar el commit y push automático a GitHub para dejar el trabajo listo para la otra PC.
+5. **Idioma de las herramientas:** Las descripciones de los comandos Bash (el resumen corto que se muestra antes de ejecutar cada comando) siempre van en español.
 
 ## Comandos del Entorno Expo
 - Desarrollo local (Metro): `npx expo start --dev-client`

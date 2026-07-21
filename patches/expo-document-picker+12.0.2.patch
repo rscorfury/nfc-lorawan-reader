@@ -1,0 +1,17 @@
+diff --git a/node_modules/expo-document-picker/android/src/main/java/expo/modules/documentpicker/DocumentPickerModule.kt b/node_modules/expo-document-picker/android/src/main/java/expo/modules/documentpicker/DocumentPickerModule.kt
+index 08cd420..4a557b8 100644
+--- a/node_modules/expo-document-picker/android/src/main/java/expo/modules/documentpicker/DocumentPickerModule.kt
++++ b/node_modules/expo-document-picker/android/src/main/java/expo/modules/documentpicker/DocumentPickerModule.kt
+@@ -35,7 +35,11 @@ class DocumentPickerModule : Module() {
+       }
+       pendingPromise = promise
+       copyToCacheDirectory = options.copyToCacheDirectory
+-      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
++      // ACTION_OPEN_DOCUMENT abre directo la app "Archivos" del sistema (rota/limitada en
++      // MIUI: se queda pegada en "Reciente", sin poder navegar a Drive). ACTION_GET_CONTENT
++      // en cambio deja que Android muestre el selector con íconos de cada app que puede dar
++      // contenido (Drive, Archivos, etc.), igual que el menú de "Compartir".
++      val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+         addCategory(Intent.CATEGORY_OPENABLE)
+         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, options.multiple)
+         type = if (options.type.size > 1) {

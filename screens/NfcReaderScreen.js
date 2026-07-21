@@ -147,11 +147,10 @@ export default function NfcReaderScreen({ onLogout }) {
   const [templateForm, setTemplateForm] = useState(EMPTY_TEMPLATE_FORM);
   const [editingTemplateId, setEditingTemplateId] = useState(null); // null | 'new' | id
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showHistoryActions, setShowHistoryActions] = useState(false);
   const [showLastReading, setShowLastReading] = useState(true);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteJsonText, setPasteJsonText] = useState('');
-  const [showPasteCsvImport, setShowPasteCsvImport] = useState(false);
-  const [pasteCsvText, setPasteCsvText] = useState('');
 
   const [theme, setTheme] = useState(FACTORY_THEME);
   const [showThemeSettings, setShowThemeSettings] = useState(false);
@@ -508,22 +507,6 @@ export default function NfcReaderScreen({ onLogout }) {
       Alert.alert('No se pudo importar', e.message);
     }
   }, [applyImportedHistoryCsv]);
-
-  // Mismo respaldo que existe para las plantillas: pegar el CSV a mano cuando el selector de
-  // archivos no funciona bien (ver hallazgo de MIUI en PROGRESS.md).
-  const importHistoryCsvFromPastedText = useCallback(async () => {
-    if (!pasteCsvText.trim()) {
-      Alert.alert('Vacío', 'Pegá el contenido del archivo CSV primero.');
-      return;
-    }
-    try {
-      await applyImportedHistoryCsv(pasteCsvText);
-      setPasteCsvText('');
-      setShowPasteCsvImport(false);
-    } catch (e) {
-      Alert.alert('No se pudo importar', 'El texto pegado no es un CSV válido. Detalle: ' + e.message);
-    }
-  }, [pasteCsvText, applyImportedHistoryCsv]);
 
   // Apps como Drive comparten el archivo como URI "content://" en vez de una ruta local
   // "file://" — expo-file-system no puede leer ese esquema directo con readAsStringAsync
@@ -991,10 +974,9 @@ export default function NfcReaderScreen({ onLogout }) {
 
   return (
     <ScrollView contentContainerStyle={[styles.container, { backgroundColor: theme.background }]}>
-      <Image source={require('../assets/xiriox-logo.png')} style={styles.headerLogo} resizeMode="contain" />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={[styles.title, { color: theme.primary }]}>Lector NFC LoRaWAN</Text>
-        <View>
+      <View style={styles.headerTopRow}>
+        <Image source={require('../assets/xiriox-logo.png')} style={styles.headerLogo} resizeMode="contain" />
+        <View style={styles.headerMenuWrap}>
           <TouchableOpacity onPress={() => setShowMenu((v) => !v)} style={{ padding: 6 }}>
             <Ionicons name="menu-outline" size={28} color={theme.primary} />
           </TouchableOpacity>
@@ -1033,6 +1015,7 @@ export default function NfcReaderScreen({ onLogout }) {
           )}
         </View>
       </View>
+      <Text style={[styles.title, { color: theme.primary }]}>Lector NFC LoRaWAN</Text>
 
       {showChangeCredentials && (
         <View style={styles.card}>
@@ -1195,7 +1178,7 @@ export default function NfcReaderScreen({ onLogout }) {
         <Switch style={styles.compactSwitch} value={autoGenerateKey} onValueChange={setAutoGenerateKey} />
       </View>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { marginBottom: 0 }]}>
         <TouchableOpacity onPress={() => setShowTemplates((v) => !v)}>
           <Text style={styles.cardTitle}>
             Plantillas ({templates.length}) {showTemplates ? '▲' : '▼'}
@@ -1433,7 +1416,11 @@ export default function NfcReaderScreen({ onLogout }) {
       )}
 
       <View style={styles.historyHeader}>
-        <Text style={styles.cardTitle}>Historial local ({history.length})</Text>
+        <TouchableOpacity onPress={() => setShowHistoryActions((v) => !v)}>
+          <Text style={styles.cardTitle}>
+            Historial local ({history.length}) {showHistoryActions ? '▲' : '▼'}
+          </Text>
+        </TouchableOpacity>
         {history.length > 0 && (
           <TouchableOpacity onPress={clearHistory}>
             <Text style={styles.clearText}>Borrar todo</Text>
@@ -1441,60 +1428,35 @@ export default function NfcReaderScreen({ onLogout }) {
         )}
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-        <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={importHistoryCsv}>
-          <Text style={styles.secondaryButtonText}>Importar CSV → Historial</Text>
-        </TouchableOpacity>
-      </View>
-      <TouchableOpacity onPress={() => setShowPasteCsvImport((v) => !v)} style={{ marginBottom: 10 }}>
-        <Text style={styles.linkText}>
-          {showPasteCsvImport ? 'Ocultar' : '¿No funciona el selector de archivos? Pegar CSV a mano'}
-        </Text>
-      </TouchableOpacity>
-      {showPasteCsvImport && (
-        <View style={{ marginBottom: 10 }}>
-          <Text style={styles.label}>
-            Pegá acá el contenido del archivo .csv exportado desde otro celular (mismo formato
-            que usa "Exportar CSV → Drive").
-          </Text>
-          <TextInput
-            style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
-            value={pasteCsvText}
-            onChangeText={setPasteCsvText}
-            placeholder="name,description,deveui,deviceprofile,application,..."
-            multiline
-            autoCapitalize="none"
-          />
-          <TouchableOpacity style={styles.saveButton} onPress={importHistoryCsvFromPastedText}>
-            <Text style={styles.buttonText}>Importar CSV pegado</Text>
-          </TouchableOpacity>
-        </View>
+      {showHistoryActions && (
+        <>
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+            <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={importHistoryCsv}>
+              <Text style={styles.secondaryButtonText}>Importar CSV → Historial</Text>
+            </TouchableOpacity>
+          </View>
+          {history.length > 0 && (
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+              <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: theme.secondary }]} onPress={generateKeys}>
+                <Text style={styles.secondaryButtonText}>
+                  {selectedCount === 0 ? 'Generar App Key (todos)' : `Generar App Key (${selectedCount} sel.)`}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={exportToFile}>
+                <Text style={styles.secondaryButtonText}>Exportar CSV → Drive</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </>
       )}
 
       {history.length > 0 && (
-        <>
-          <Text style={styles.hint}>
-            Toca el ☐ de cada sensor para seleccionar, o usa "Seleccionar todos". Sin
-            selección, "Generar App Key" aplica a todos igual. Puedes editar los datos de
-            cada sensor directamente en su tarjeta.
+        <TouchableOpacity onPress={toggleSelectAll} style={{ marginBottom: 10 }}>
+          <Text>
+            <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
+            <Text style={styles.mono}> Seleccionar todos</Text>
           </Text>
-          <TouchableOpacity onPress={toggleSelectAll} style={{ marginBottom: 10 }}>
-            <Text>
-              <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
-              <Text style={styles.mono}> Seleccionar todos</Text>
-            </Text>
-          </TouchableOpacity>
-          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-            <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: theme.secondary }]} onPress={generateKeys}>
-              <Text style={styles.secondaryButtonText}>
-                {selectedCount === 0 ? 'Generar App Key (todos)' : `Generar App Key (${selectedCount} sel.)`}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={exportToFile}>
-              <Text style={styles.secondaryButtonText}>Exportar CSV → Drive</Text>
-            </TouchableOpacity>
-          </View>
-        </>
+        </TouchableOpacity>
       )}
 
       {history.map((h, i) => {
@@ -1587,9 +1549,11 @@ export default function NfcReaderScreen({ onLogout }) {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 20, paddingBottom: 60, backgroundColor: '#faf5fc' },
+  container: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 60, backgroundColor: '#faf5fc' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
-  headerLogo: { width: '55%', height: 34, alignSelf: 'center', marginBottom: 12 },
+  headerTopRow: { position: 'relative', alignItems: 'center', marginBottom: 4 },
+  headerMenuWrap: { position: 'absolute', top: 0, right: 0 },
+  headerLogo: { width: '55%', height: 34, marginBottom: 4 },
   title: { fontSize: 20, fontWeight: '700', marginBottom: 16, color: '#6b1b8f' },
   button: {
     backgroundColor: '#6b1b8f',
@@ -1663,7 +1627,6 @@ const styles = StyleSheet.create({
   progressText: { fontSize: 11, color: '#64748b', marginBottom: 16 },
   pagesBox: { backgroundColor: '#e2e8f0', borderRadius: 8, padding: 8, marginTop: 8 },
   hexLine: { fontFamily: 'monospace', fontSize: 12, color: '#0f172a' },
-  hint: { fontSize: 12, color: '#64748b', marginBottom: 8, fontStyle: 'italic' },
   warnText: { color: '#b45309', marginBottom: 10, fontSize: 13 },
   errorText: { color: '#dc2626', fontSize: 15 },
   noticeDuplicate: { color: '#b45309', fontSize: 12, marginBottom: 12 },
@@ -1687,6 +1650,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: -6,
     marginBottom: 8,
   },
   clearText: { color: '#dc2626', fontSize: 13 },

@@ -238,13 +238,64 @@ investigó a fondo:
   limitación propia de esta versión de DocumentsUI en MIUI (no hay swipe-desde-el-borde, ni
   ícono de menú/hamburguesa, ni root switcher visible). `uiautomator dump` tampoco funciona
   en este equipo (bug conocido de MIUI con `MiuiMultiWindowAdapter`/`Display.getSize()`).
-- **No es arreglable desde el código de la app**: `expo-document-picker` usa siempre
-  `ACTION_OPEN_DOCUMENT` (confirmado leyendo `DocumentPickerModule.kt`), no hay forma de
-  pedirle que use otro mecanismo. La solución práctica fue no depender de este selector en
-  absoluto para este celular — ver "Importar plantillas" arriba (recibir por "Compartir" es
-  el método recomendado; pegar el JSON a mano es el respaldo universal).
-- Otros celulares (sin este bug de MIUI) deberían poder seguir usando "Importar plantillas"
-  (el botón con el selector de archivos) con normalidad.
+- **Arreglado con un parche (2026-07-20)**: en su momento no parecía arreglable desde el
+  código de la app porque `expo-document-picker` usaba siempre `ACTION_OPEN_DOCUMENT`
+  (confirmado leyendo `DocumentPickerModule.kt`), que abre directo la app "Archivos" del
+  sistema — la que está rota en MIUI — sin mostrar nunca una lista de apps. Se aplicó un
+  parche (`patches/expo-document-picker+12.0.2.patch`, vía `patch-package`, mismo mecanismo
+  que el de `expo-share-intent`) que cambia esa acción a `ACTION_GET_CONTENT`: con eso
+  Android sí muestra el selector con íconos de cada app que puede dar contenido (Drive,
+  Archivos, etc.), igual que el menú de "Compartir" — confirmado en terreno en el celular
+  MIUI (`surya`) que ya no hace falta el respaldo de "pegar CSV/JSON a mano" para este bug
+  puntual. Al ser un cambio nativo, requiere recompilar con `expo run:android` (no alcanza
+  con Metro).
+
+### Nuevo (2026-07-20): reorganización de la pantalla principal
+- **Logo y menú ☰**: el logo Xiriox subió (menos padding arriba de la pantalla) y el ícono de
+  menú (☰) pasó a compartir la misma fila que el logo, posicionado arriba a la derecha sin
+  afectar el centrado del logo (antes estaba al lado del título "Lector NFC LoRaWAN"). El
+  título quedó en su propia línea debajo.
+- **Historial local colapsable**: "Historial local (N)" ahora es un desplegable (▼/▲) igual
+  que "Plantillas" — adentro quedan agrupados Importar CSV → Historial, Generar App Key y
+  Exportar CSV → Drive. Las tarjetas de sensores (una por sensor) siguen siempre visibles
+  debajo, sin cambios. El checkbox "Seleccionar todos" quedó **fuera** del desplegable
+  (siempre visible, justo antes de la lista de sensores) a pedido — se usa seguido y no tenía
+  sentido esconderlo.
+- Se sacó el texto de ayuda ("Toca el ☐ de cada sensor para seleccionar...") que estaba fijo
+  arriba del historial — quedaba redundante una vez que el resto de los controles pasaron a
+  estar plegados por defecto.
+- Se sacó el respaldo "Pegar CSV a mano" del import de historial (quedaba debajo de "Importar
+  CSV → Historial") — dejó de hacer falta una vez arreglado el selector de archivos (ver
+  hallazgo de MIUI arriba, parche de `expo-document-picker`). El respaldo "Pegar JSON a mano"
+  de plantillas se dejó igual, no se tocó.
+- La tarjeta "Plantillas" se acercó al historial (menos espacio en blanco entre ambas
+  secciones).
+
+### Investigado y descartado (2026-07-20): abrir Milesight ToolBox junto a esta app
+Se probó si la app podía abrir ToolBox (paquete `com.ursalinknfc`) en pantalla dividida junto
+a esta app, para grabar el sensor en ToolBox mientras esta app solo lee el Dev EUI real (ver
+flujo de trabajo con plantillas, arriba). Conclusión: **no es viable desde una app normal en
+un celular común** (no plegable/tablet) — `FLAG_ACTIVITY_LAUNCH_ADJACENT` (la bandera de
+Android para pedir pantalla dividida al abrir otra app) solo tiene efecto en equipos con
+soporte de multi-ventana nativo; en un celular estándar Android simplemente la ignora y abre
+la otra app a pantalla completa. No hay una API pública para forzar la pantalla dividida
+entre dos apps desde código en un teléfono normal — el usuario tiene que activarla a mano
+desde "Apps recientes". Se probó instalando `expo-intent-launcher` y confirmando el intento
+en un celular real (`surya`); al no lograr el efecto buscado, se revirtió por completo
+(desinstalado el paquete, sacado el botón y el código de `NfcReaderScreen.js`).
+- De paso se encontró un bug real en `expo-intent-launcher@11.0.1`: `IntentLauncherModule.kt`
+  nunca aplicaba `packageName` al intent a menos que también se pasara `className` — con solo
+  `packageName` quedaba como intent implícito genérico, y Android mostraba el selector con
+  *todas* las apps instaladas en vez de abrir la app pedida directo. Se armó y probó un parche
+  (`intent.setPackage(params.packageName)` cuando no hay `className`) que si se retoma esto en
+  el futuro ya está resuelto — pero como todo el experimento se revirtió, el parche no quedó
+  aplicado en el proyecto.
+- También se confirmó (investigación web, sin proyectos de código abierto encontrados) que no
+  existe una librería que conozca el formato propietario de Milesight para *escribir*
+  configuración por NFC — solo hay librerías genéricas de Mifare Ultralight (como
+  `react-native-nfc-manager`, que ya se usa para leer). Habilitar la escritura real seguiría
+  necesitando el mismo trabajo de reverse engineering ya anotado en "Pendiente" (comparar
+  volcados para ubicar la página de la App Key) — sigue fuera de alcance por ahora.
 
 ### Entorno de desarrollo (2026-07-15)
 - Se armó build local (sin depender de la nube de Expo, mucho más rápido para iterar):
@@ -362,9 +413,13 @@ apunta directo a ese celular sin pedir selección interactiva.
 - [ ] Evaluar si conviene ofuscar la contraseña guardada en AsyncStorage (hoy queda en texto
       plano) — por ahora es un gate liviano a nivel de dispositivo, no protección real de
       datos sensibles, así que no se priorizó cifrarla.
-- [ ] Probar en terreno "Importar CSV → Historial" (agregado 2026-07-20) en un celular real sin
-      historial previo, con un CSV exportado de otro celular — por ahora solo probado el
-      parseo por separado, no el flujo completo en dispositivo.
+- [x] ~~Probar en terreno "Importar CSV → Historial" (agregado 2026-07-20) en un celular real
+      sin historial previo~~ — **confirmado 2026-07-20**: probado en el celular MIUI (`surya`)
+      con historial vacío, los 3 métodos funcionaron (ver sección de arriba).
+- [ ] Probar en más celulares (no solo MIUI) que el selector de archivos arreglado
+      (`ACTION_GET_CONTENT`, parche `expo-document-picker`, 2026-07-20) siga andando bien —
+      cambia el comportamiento en todos los equipos, no solo en los que tenían el bug de
+      MIUI, así que conviene confirmar que no rompió nada en un celular sin ese bug.
 
 ## Estructura del proyecto
 
@@ -468,3 +523,7 @@ Historial de versiones:
   proyecto. **Ojo**: no hay respaldo en git de versiones anteriores del logo — si se vuelve a
   editar la imagen, conviene guardar una copia aparte antes (un ajuste de brillo mal calculado
   puede arruinarla sin forma de volver atrás).
+- `expo-document-picker` también tiene un parche propio (`patches/expo-document-picker+12.0.2.patch`,
+  2026-07-20) que cambia `ACTION_OPEN_DOCUMENT` por `ACTION_GET_CONTENT` en
+  `DocumentPickerModule.kt` — ver el hallazgo del selector roto en MIUI, arriba, para el
+  detalle completo de por qué.
