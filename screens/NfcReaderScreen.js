@@ -889,7 +889,14 @@ export default function NfcReaderScreen({ onLogout }) {
           '',
           '',
         ]
-          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .map((v) => {
+            const s = String(v);
+            // Comillas solo si el campo las necesita (coma, comilla o salto de línea) — el
+            // propio gateway UG67 exporta sin comillas cuando no hacen falta, y su importador
+            // no parece sacarlas si están de más: un deveui `"24E1...C1C"` le llega con las
+            // comillas incluidas y falla la validación de largo/formato, rechazando la fila.
+            return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          })
           .join(',');
       })
       .join('\n');

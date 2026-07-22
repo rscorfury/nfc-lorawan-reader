@@ -421,6 +421,23 @@ apunta directo a ese celular sin pedir selección interactiva.
       cambia el comportamiento en todos los equipos, no solo en los que tenían el bug de
       MIUI, así que conviene confirmar que no rompió nada en un celular sin ese bug.
 
+### Hallazgo y fix: CSV exportado fallaba al cargarlo al gateway (2026-07-22)
+- Síntoma: un CSV exportado desde la app (`sensores_ug67_central_1784757048732.csv`) falló al
+  importarlo/descargarlo en el gateway UG67.
+- Causa encontrada al comparar contra un CSV real exportado del propio gateway
+  (`UG67-20260715-1449-60.0.0.45-devices_example1.csv`): el export de la app envolvía **todos**
+  los campos entre comillas dobles (`"1.2.2"`, `"24E1241360564C1C"`, etc.), mientras que el
+  gateway exporta sin comillas cuando no hacen falta. Su importador parece no ser un parser CSV
+  completo (RFC 4180) — no saca las comillas de más, así que un `deveui` le llegaba con 18
+  caracteres (comillas incluidas) en vez de los 16 hex esperados, y rechazaba la fila.
+- Fix: en `exportToFile` (`screens/NfcReaderScreen.js`) ahora solo se citan los campos que
+  realmente lo necesitan (contienen coma, comilla o salto de línea) — igual que hace el propio
+  gateway. La importación (`parseCsvToRows`/`parseCsvLine`) ya soportaba ambos formatos, no
+  necesitó cambios.
+- [ ] Pendiente: volver a exportar y probar la carga real al gateway con el fix aplicado, para
+      confirmar que resuelve el fallo (solo se verificó por comparación de formato, no en
+      terreno todavía).
+
 ## Estructura del proyecto
 
 ```
