@@ -434,9 +434,54 @@ apunta directo a ese celular sin pedir selección interactiva.
   realmente lo necesitan (contienen coma, comilla o salto de línea) — igual que hace el propio
   gateway. La importación (`parseCsvToRows`/`parseCsvLine`) ya soportaba ambos formatos, no
   necesitó cambios.
-- [ ] Pendiente: volver a exportar y probar la carga real al gateway con el fix aplicado, para
-      confirmar que resuelve el fallo (solo se verificó por comparación de formato, no en
-      terreno todavía).
+- **Verificado 2026-07-25**: se comparó `historial_sensores_ug67_1784581720504.csv` (export
+  viejo, del 2026-07-20, previo al fix — todos los campos citados) contra
+  `UG67-20260710-1609-60.0.0.45-devices_example.csv` (formato real del gateway). Confirma el
+  diagnóstico: mismas columnas, mismo orden, mismo largo de `deveui` (16 hex) y `appkey` (32
+  hex) — la única diferencia es el exceso de comillas del export viejo. El código actual
+  (post `0b090abb`) ya no tiene ese problema.
+- [x] ~~Pendiente: probar la carga real al gateway con un CSV exportado desde la versión
+      actual de la app (con el fix aplicado)~~ — **confirmado 2026-07-25**: se reinstaló la
+      app con el fix (build local, ver "Compilación local del APK sin EAS" más abajo) en el
+      celular Xiaomi (`surya`), se exportó de nuevo y la exportación salió sin comillas
+      dobles de más. Pendiente solo la carga real al gateway con ese archivo (el formato ya
+      quedó verificado; falta la prueba en terreno con el UG67 físico).
+
+### Compilación local del APK sin EAS (2026-07-25)
+- **Motivo**: no se pudo seguir generando builds vía expo.dev/EAS (límite de la cuenta) para
+  instalar en el celular. Se armó una vía 100% local con Gradle, sin depender de EAS para
+  nada — corre en cualquier PC que tenga el Android SDK.
+- Se instaló `Google.AndroidCLI` (`winget install --id Google.AndroidCLI`, comando `android`),
+  una herramienta de Google pensada para flujos de agente: `android sdk install <paquete>`
+  descarga paquetes del SDK sin necesidad de Android Studio completo. SDK quedó en
+  `C:\Users\<usuario>\AppData\Local\Android\Sdk`.
+- Paquetes instalados para este proyecto (versiones que pide `android/build.gradle`):
+  `platform-tools`, `platforms;android-34`, `build-tools;34.0.0`, `ndk;26.1.10909125`.
+- **Ojo con `android/local.properties`**: el `sdk.dir` tiene que ir con barras normales
+  (`C:/Users/.../Sdk`), NO con barras invertidas simples — el parser de `.properties` trata
+  `\U`, `\A`, etc. como secuencias de escape inválidas y se come las barras, dejando una ruta
+  corrupta (`CUsersrubenAppDataLocalAndroidSdk`) que hacía fallar la config de
+  `expo-modules-core` con un error de Windows ("nombre de archivo... no son correctos").
+- Comando de build: `cd android && ./gradlew.bat assembleRelease --no-daemon` (usa el
+  `JAVA_HOME` del JDK 17 de Microsoft ya instalado). El primer build tarda bastante (descarga
+  todo Gradle/AGP + compila nativo con CMake para varias arquitecturas); los siguientes son
+  mucho más rápidos gracias a la caché de Gradle (tareas `UP-TO-DATE`). APK queda en
+  `android/app/build/outputs/apk/release/app-release.apk`.
+- **Firma distinta a la de EAS**: el build local firma con el keystore de debug
+  (`signingConfig signingConfigs.debug` también para `release` en `android/app/build.gradle`
+  — así viene el template, no es algo que se haya tocado). Como la app que ya estaba instalada
+  la firmó EAS con otra clave, Android rechaza la actualización
+  (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). La primera vez que se pasa de un build EAS a uno
+  local hay que desinstalar la app vieja (`adb uninstall cl.xiriox.nfclorawanreader`) antes de
+  instalar la nueva — **esto borra todo lo guardado en AsyncStorage** (historial no exportado,
+  plantillas, login, personalización de colores), así que hay que exportar/respaldar antes.
+  Builds locales siguientes ya no van a tener este problema entre sí (misma firma de debug).
+- Instalación al celular por USB: `adb devices` para confirmar que lo detecta (activar
+  "Depuración USB" en Opciones de desarrollador y elegir modo "Transferencia de archivos" al
+  conectar), después `adb install -r <ruta al apk>` (o `adb uninstall` + `adb install` la
+  primera vez, por el tema de la firma).
+- Confirmado en terreno: reinstalado en el celular `surya` (Xiaomi/MIUI) y probado — la
+  exportación de CSV ya sale sin comillas de más (ver hallazgo del fix, arriba).
 
 ## Estructura del proyecto
 
@@ -544,3 +589,15 @@ Historial de versiones:
   2026-07-20) que cambia `ACTION_OPEN_DOCUMENT` por `ACTION_GET_CONTENT` en
   `DocumentPickerModule.kt` — ver el hallazgo del selector roto en MIUI, arriba, para el
   detalle completo de por qué.
+- **REGLA FIJA — formato del CSV exportado (`exportToFile` en `screens/NfcReaderScreen.js`):
+  NUNCA envolver todos los campos entre comillas dobles.** El importador del gateway UG67 no
+  es un parser CSV completo (RFC 4180): no saca comillas de más, así que un campo citado sin
+  necesidad (ej. `"24E1241360564C1C"`) le llega con 2 caracteres de más y rechaza la fila
+  entera. Solo se cita un campo si contiene coma, comilla o salto de línea — igual que hace el
+  propio gateway al exportar. Esto ya se rompió una vez (ver hallazgo 2026-07-22 abajo) y
+  costó una regresión real: un CSV exportado el 2026-07-20 con la versión rota
+  (`historial_sensores_ug67_1784581720504.csv`, guardado en la raíz del repo como caso de
+  referencia) tenía todos los campos citados y no cargaba al gateway. Antes de tocar
+  `exportToFile`, comparar siempre el resultado contra un CSV real exportado del gateway
+  (ej. `UG67-20260710-1609-60.0.0.45-devices_example.csv`, también en la raíz) — mismas
+  columnas, mismo orden, comillas solo donde el gateway también las pondría.
