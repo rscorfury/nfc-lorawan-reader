@@ -483,6 +483,25 @@ apunta directo a ese celular sin pedir selección interactiva.
 - Confirmado en terreno: reinstalado en el celular `surya` (Xiaomi/MIUI) y probado — la
   exportación de CSV ya sale sin comillas de más (ver hallazgo del fix, arriba).
 
+### Hallazgo y fix: espacio de más en `application` rompía la carga al gateway (2026-08-05)
+- Síntoma: un CSV exportado desde la app (`sensores_ug67_1785967552065.csv`) volvió a fallar al
+  cargarlo al gateway UG67 (`192.168.1.118`), a pesar de que el fix de comillas (2026-07-22) ya
+  estaba aplicado.
+- Causa encontrada comparando byte a byte contra un CSV real del gateway
+  (`UG67-20260715-1449-60.0.0.45-devices_example1.csv`): 17 de 18 filas tenían el campo
+  `application` como `sensores-planta ` (con un espacio al final) en vez de `sensores-planta` —
+  confirmado con `cat -A` (`sensores-planta ,` vs `sensores-planta,`). El gateway matchea
+  `application`/`deviceprofile` contra el nombre exacto ya creado en su interfaz; con el espacio
+  de más no matchea ningún Application existente y rechaza la fila. El espacio venía arrastrado
+  desde la plantilla activa (un typo al escribirla una vez, heredado por todos los sensores
+  leídos con esa plantilla en la misma tanda) — no era un bug del parser CSV ni de las comillas.
+- Fix: en `exportToFile` (`screens/NfcReaderScreen.js`), cada valor de campo ahora se recorta
+  (`.trim()`) antes de decidir si necesita comillas — así un espacio de más en cualquier campo
+  (plantilla, edición manual, import previo) ya no se cuela en el CSV exportado, sin depender de
+  corregir la plantilla a mano cada vez.
+- [ ] Pendiente: probar la carga real al gateway con un CSV exportado desde la versión actual
+      (con este fix aplicado).
+
 ## Estructura del proyecto
 
 ```

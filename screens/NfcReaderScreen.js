@@ -890,7 +890,10 @@ export default function NfcReaderScreen({ onLogout }) {
           '',
         ]
           .map((v) => {
-            const s = String(v);
+            // trim: un espacio de más al final (ej. "sensores-planta ", típico de un typo en
+            // la plantilla) hace que el valor ya no matchee ningún Application/Device Profile
+            // existente en el gateway y rechaza la fila — ver hallazgo 2026-08-05.
+            const s = String(v).trim();
             // Comillas solo si el campo las necesita (coma, comilla o salto de línea) — el
             // propio gateway UG67 exporta sin comillas cuando no hacen falta, y su importador
             // no parece sacarlas si están de más: un deveui `"24E1...C1C"` le llega con las
