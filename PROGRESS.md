@@ -562,6 +562,11 @@ apunta directo a ese celular sin pedir selección interactiva.
   lo crea desde el CSV). Probado: renombrar a `sensores_planta_linea_0`/`_1` sin crear esas dos
   Applications primero dio `Failure: 18`; después de crearlas en el gateway, el mismo CSV dio
   `Success: 18`.
+- APK release regenerado con el proceso local sin EAS (ver sección de abajo) e instalado en el
+  celular de prueba (`adb install -r`) — misma firma de debug que builds anteriores, no hizo
+  falta desinstalar ni se perdió el historial. Confirmado standalone (sin Metro corriendo): abre
+  con el historial de 18 sensores intacto y las dos funciones nuevas ("Por Application",
+  "Cambiar Application") visibles y funcionando.
 
 ## Estructura del proyecto
 
