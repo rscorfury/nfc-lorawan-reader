@@ -550,6 +550,18 @@ apunta directo a ese celular sin pedir selección interactiva.
   cada una sin tener que tildar sensor por sensor.
 - Confirmado en terreno: al tocar un grupo se tildan todos sus sensores y el botón de exportar
   refleja la cantidad seleccionada.
+- Segunda función agregada junto a la anterior: desplegable "Cambiar Application" (al lado de
+  "Por Application") que renombra la Application de los sensores seleccionados (a mano o vía
+  "Por Application") a un nombre nuevo, escrito a mano. Requiere selección explícita (no aplica
+  a "todos" si no hay nada tildado, a diferencia de Generar App Key/Exportar, para evitar
+  renombrar todo el historial sin querer) y pide confirmación antes de aplicar.
+- **Ojo al usarlo — confirmado en terreno**: el nombre nuevo de Application solo sirve para
+  organizar/filtrar el historial local de la app; el gateway UG67 igual necesita que esa
+  Application ya exista, creada a mano, en Network Server → Applications antes del Bulk Import
+  (mismo mecanismo del hallazgo "espacio de más" — matchea contra el nombre exacto ya creado, no
+  lo crea desde el CSV). Probado: renombrar a `sensores_planta_linea_0`/`_1` sin crear esas dos
+  Applications primero dio `Failure: 18`; después de crearlas en el gateway, el mismo CSV dio
+  `Success: 18`.
 
 ## Estructura del proyecto
 

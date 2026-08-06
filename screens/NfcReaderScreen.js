@@ -149,6 +149,8 @@ export default function NfcReaderScreen({ onLogout }) {
   const [showTemplates, setShowTemplates] = useState(false);
   const [showHistoryActions, setShowHistoryActions] = useState(false);
   const [showAppGroups, setShowAppGroups] = useState(false);
+  const [showRenameApp, setShowRenameApp] = useState(false);
+  const [renameAppText, setRenameAppText] = useState('');
   const [showLastReading, setShowLastReading] = useState(true);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteJsonText, setPasteJsonText] = useState('');
@@ -881,6 +883,36 @@ export default function NfcReaderScreen({ onLogout }) {
     );
   }, [history, selected, selectedCount, persistHistory]);
 
+  const renameApplication = useCallback(async () => {
+    if (selectedCount === 0) {
+      Alert.alert('Nada seleccionado', 'Marca al menos un sensor del historial (a mano o con "Por Application") antes de cambiar la Application.');
+      return;
+    }
+    const newName = renameAppText.trim();
+    if (!newName) {
+      Alert.alert('Falta el nombre', 'Escribe el nuevo nombre de Application.');
+      return;
+    }
+
+    Alert.alert(
+      'Cambiar Application',
+      `Se va a cambiar la Application de ${selectedCount} sensor(es) seleccionado(s) a "${newName}". ¿Confirmar?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Confirmar',
+          onPress: async () => {
+            const updated = history.map((h, idx) => (selected[idx] ? { ...h, applicationName: newName } : h));
+            await persistHistory(updated);
+            setSelected({});
+            setRenameAppText('');
+            Alert.alert('Listo', 'Application actualizada.');
+          },
+        },
+      ]
+    );
+  }, [history, selected, selectedCount, renameAppText, persistHistory]);
+
   const exportToFile = useCallback(async () => {
     if (history.length === 0) {
       Alert.alert('Historial vacío', 'No hay nada que exportar todavía.');
@@ -1497,18 +1529,25 @@ export default function NfcReaderScreen({ onLogout }) {
       )}
 
       {history.length > 0 && (
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
           <TouchableOpacity onPress={toggleSelectAll}>
             <Text>
               <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
               <Text style={styles.mono}> Seleccionar todos</Text>
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setShowAppGroups((v) => !v)}>
-            <Text style={styles.linkText}>
-              Por Application ({applicationGroups.length}) {showAppGroups ? '▲' : '▼'}
-            </Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            <TouchableOpacity onPress={() => setShowAppGroups((v) => !v)}>
+              <Text style={styles.linkText}>
+                Por Application ({applicationGroups.length}) {showAppGroups ? '▲' : '▼'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setShowRenameApp((v) => !v)}>
+              <Text style={styles.linkText}>
+                Cambiar Application {showRenameApp ? '▲' : '▼'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
@@ -1528,6 +1567,24 @@ export default function NfcReaderScreen({ onLogout }) {
               </TouchableOpacity>
             );
           })}
+        </View>
+      )}
+
+      {showRenameApp && history.length > 0 && (
+        <View style={{ marginBottom: 14 }}>
+          <Text style={styles.miniLabel}>
+            Nuevo nombre de Application para {selectedCount === 0 ? 'los sensores que selecciones' : `${selectedCount} sensor(es) seleccionado(s)`}
+          </Text>
+          <TextInput
+            style={styles.miniInput}
+            value={renameAppText}
+            onChangeText={setRenameAppText}
+            placeholder="ej. sensores-planta"
+            autoCapitalize="none"
+          />
+          <TouchableOpacity style={[styles.secondaryButton, { backgroundColor: theme.secondary, marginTop: 8 }]} onPress={renameApplication}>
+            <Text style={styles.secondaryButtonText}>Aplicar a seleccionados</Text>
+          </TouchableOpacity>
         </View>
       )}
 
