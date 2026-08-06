@@ -536,6 +536,21 @@ apunta directo a ese celular sin pedir selección interactiva.
   sensor físico hace el join real por LoRaWAN; el CSV los deja vacíos a propósito (ver
   "Objetivo del proyecto" / sección Funciona, arriba).
 
+### Nuevo, confirmado en terreno (2026-08-05): selección del historial por Application
+- Junto a "Seleccionar todos" (arriba de la lista del historial), nuevo desplegable "Por
+  Application (N)" — igual de colapsable que "Plantillas"/"Historial local" — que agrupa el
+  historial por el campo `application` ya guardado en cada sensor (no la plantilla activa).
+  Cada grupo muestra el nombre y la cantidad de sensores, y al tocarlo tilda/destilda de una
+  sola vez todos los sensores de esa Application.
+- `Exportar CSV → Drive` ahora respeta la selección igual que ya lo hacía `Generar App Key`: si
+  hay algo tildado (a mano o por grupo de Application) exporta solo eso; si no hay nada
+  seleccionado, exporta todo el historial como antes. El botón muestra "(N sel.)" cuando aplica.
+- Caso de uso: separar en un mismo historial sensores que van a distintas Applications del
+  gateway (por ejemplo, dos plantas distintas leídas en la misma sesión) y exportar un CSV por
+  cada una sin tener que tildar sensor por sensor.
+- Confirmado en terreno: al tocar un grupo se tildan todos sus sensores y el botón de exportar
+  refleja la cantidad seleccionada.
+
 ## Estructura del proyecto
 
 ```

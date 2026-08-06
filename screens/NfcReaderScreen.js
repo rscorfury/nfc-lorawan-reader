@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -148,6 +148,7 @@ export default function NfcReaderScreen({ onLogout }) {
   const [editingTemplateId, setEditingTemplateId] = useState(null); // null | 'new' | id
   const [showTemplates, setShowTemplates] = useState(false);
   const [showHistoryActions, setShowHistoryActions] = useState(false);
+  const [showAppGroups, setShowAppGroups] = useState(false);
   const [showLastReading, setShowLastReading] = useState(true);
   const [showPasteImport, setShowPasteImport] = useState(false);
   const [pasteJsonText, setPasteJsonText] = useState('');
@@ -824,6 +825,33 @@ export default function NfcReaderScreen({ onLogout }) {
     }
   }, [allSelected, history]);
 
+  // Agrupa el historial por Application (nombre ya ingresado en cada sensor, no la plantilla
+  // actual) para poder seleccionar de una vez todos los sensores de una misma Application y
+  // exportar solo esos, sin tener que tildarlos uno por uno.
+  const applicationGroups = useMemo(() => {
+    const byName = new Map();
+    history.forEach((h, idx) => {
+      const name = (h.applicationName || '').trim() || '(sin application)';
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(idx);
+    });
+    return Array.from(byName.entries())
+      .map(([name, indices]) => ({ name, indices }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [history]);
+
+  const toggleSelectByApplication = useCallback((indices) => {
+    const allGroupSelected = indices.every((idx) => selected[idx]);
+    setSelected((prev) => {
+      const next = { ...prev };
+      indices.forEach((idx) => {
+        if (allGroupSelected) delete next[idx];
+        else next[idx] = true;
+      });
+      return next;
+    });
+  }, [selected]);
+
   const generateKeys = useCallback(async () => {
     if (history.length === 0) {
       Alert.alert('Historial vacío', 'Primero guarda al menos un sensor.');
@@ -858,7 +886,9 @@ export default function NfcReaderScreen({ onLogout }) {
       Alert.alert('Historial vacío', 'No hay nada que exportar todavía.');
       return;
     }
-    const missing = history.filter((h) => !h.deviceName || !h.applicationName || !h.deviceProfile || !h.eui);
+    const targetAll = selectedCount === 0;
+    const toExport = targetAll ? history : history.filter((_, idx) => selected[idx]);
+    const missing = toExport.filter((h) => !h.deviceName || !h.applicationName || !h.deviceProfile || !h.eui);
     if (missing.length > 0) {
       Alert.alert(
         'Faltan datos',
@@ -875,7 +905,7 @@ export default function NfcReaderScreen({ onLogout }) {
     // al hacer join OTAA.
     const header =
       'name,description,deveui,deviceprofile,application,payloadcodec,fport,appkey,devaddr,nwkskey,appskey\n';
-    const rows = history
+    const rows = toExport
       .map((h) => {
         // h.nota es el nombre legado del campo Description, de antes de que existiera la
         // plantilla — se sigue leyendo para no perder historiales guardados previamente.
@@ -925,7 +955,7 @@ export default function NfcReaderScreen({ onLogout }) {
     } catch (e) {
       Alert.alert('No se pudo exportar', e.message);
     }
-  }, [history]);
+  }, [history, selected, selectedCount]);
 
   const updateHistoryField = useCallback(
     (idx, field, value) => {
@@ -1457,7 +1487,9 @@ export default function NfcReaderScreen({ onLogout }) {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.exportButton, { backgroundColor: theme.primary }]} onPress={exportToFile}>
-                <Text style={styles.secondaryButtonText}>Exportar CSV → Drive</Text>
+                <Text style={styles.secondaryButtonText}>
+                  {selectedCount === 0 ? 'Exportar CSV → Drive (todos)' : `Exportar CSV → Drive (${selectedCount} sel.)`}
+                </Text>
               </TouchableOpacity>
             </View>
           )}
@@ -1465,12 +1497,38 @@ export default function NfcReaderScreen({ onLogout }) {
       )}
 
       {history.length > 0 && (
-        <TouchableOpacity onPress={toggleSelectAll} style={{ marginBottom: 10 }}>
-          <Text>
-            <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
-            <Text style={styles.mono}> Seleccionar todos</Text>
-          </Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <TouchableOpacity onPress={toggleSelectAll}>
+            <Text>
+              <Text style={styles.checkboxGlyph}>{allSelected ? '☑' : '☐'}</Text>
+              <Text style={styles.mono}> Seleccionar todos</Text>
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowAppGroups((v) => !v)}>
+            <Text style={styles.linkText}>
+              Por Application ({applicationGroups.length}) {showAppGroups ? '▲' : '▼'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {showAppGroups && history.length > 0 && (
+        <View style={{ marginBottom: 10 }}>
+          {applicationGroups.map(({ name, indices }) => {
+            const groupSelected = indices.every((idx) => selected[idx]);
+            return (
+              <TouchableOpacity key={name} onPress={() => toggleSelectByApplication(indices)} style={{ marginBottom: 6 }}>
+                <Text>
+                  <Text style={styles.checkboxGlyph}>{groupSelected ? '☑' : '☐'}</Text>
+                  <Text style={styles.mono}>
+                    {' '}
+                    {name} ({indices.length})
+                  </Text>
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       )}
 
       {history.map((h, i) => {
