@@ -530,6 +530,11 @@ apunta directo a ese celular sin pedir selección interactiva.
       gateway UG67 (`192.168.1.118/#networkserver/device`) vía Bulk Import — `Success: 18`, las
       18 filas quedaron con `Application = sensores-planta` correctamente matcheado (antes solo
       la primera fila pasaba; las otras 17 quedaban sin importar por el espacio de más).
+- Nota (no es bug): tras el Bulk Import, el gateway muestra `Device Address`, `Network Session
+  Key` y `Application Session Key` vacíos, y `Last Seen: -` / `Activated: ---` en todos los
+  sensores. Es esperado en `ClassA-OTAA` — esos campos se completan solos recién cuando el
+  sensor físico hace el join real por LoRaWAN; el CSV los deja vacíos a propósito (ver
+  "Objetivo del proyecto" / sección Funciona, arriba).
 
 ## Estructura del proyecto
 
