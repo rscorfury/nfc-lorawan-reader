@@ -773,15 +773,19 @@ export default function NfcReaderScreen({ onLogout }) {
       appKey,
       deviceName,
       description,
-      applicationName,
-      deviceProfile,
+      applicationName: applicationName.trim(),
+      deviceProfile: deviceProfile.trim(),
       payloadCodec,
       fPort,
       savedAt: new Date().toISOString(),
     };
     await persistHistory([entry, ...history].slice(0, 500));
     // Guarda estos dos como sugerencia para el próximo sensor cuando no hay plantilla activa.
-    await AsyncStorage.setItem(CONFIG_KEY, JSON.stringify({ applicationName, deviceProfile }));
+    // Trim: un espacio de más acá se propaga a todo sensor nuevo hasta que alguien lo note.
+    await AsyncStorage.setItem(
+      CONFIG_KEY,
+      JSON.stringify({ applicationName: applicationName.trim(), deviceProfile: deviceProfile.trim() })
+    );
     if (activeTemplate) await bumpTemplateIndex(activeTemplate.id);
     setScanNotice({ type: 'success', text: 'Sensor agregado al historial.' });
   }, [
@@ -890,7 +894,7 @@ export default function NfcReaderScreen({ onLogout }) {
           '',
         ]
           .map((v) => {
-            // trim: un espacio de más al final (ej. "sensores-planta ", típico de un typo en
+            // Trim: un espacio de más al final (ej. "sensores-planta ", típico de un typo en
             // la plantilla) hace que el valor ya no matchee ningún Application/Device Profile
             // existente en el gateway y rechaza la fila — ver hallazgo 2026-08-05.
             const s = String(v).trim();

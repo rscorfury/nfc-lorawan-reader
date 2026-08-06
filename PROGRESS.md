@@ -447,6 +447,31 @@ apunta directo a ese celular sin pedir selección interactiva.
       dobles de más. Pendiente solo la carga real al gateway con ese archivo (el formato ya
       quedó verificado; falta la prueba en terreno con el UG67 físico).
 
+### Hallazgo y fix: espacio de más en "application" rompía el import (2026-07-30)
+- Síntoma: un CSV exportado desde la app (`sensores_ug67_1785011533210.csv`) falló al cargarlo
+  en otro gateway UG67 (mismo modelo, misma configuración declarada de aplicación/perfil).
+- Causa encontrada al comparar campo a campo contra `UG67-20260710-1609-60.0.0.45-devices_example.csv`
+  (mismas 11 columnas, mismo orden, sin comillas de más — el bug de comillas del 2026-07-22
+  seguía resuelto): el campo `application` traía un espacio al final (`"sensores-planta "`).
+  Se confirmó comparando contra el export más viejo guardado (`historial_sensores_ug67_1784581720504.csv`,
+  del 2026-07-20), que tiene `"sensores-planta"` sin espacio — el espacio se coló en algún
+  momento posterior (tecleado una vez en el campo Application de la app) y quedó guardado en
+  `AsyncStorage` (`CONFIG_KEY`), arrastrándose en cada sensor/export nuevo desde entonces porque
+  nada hacía `.trim()`. El importador del gateway matchea `application` contra el nombre exacto
+  ya creado en ese gateway, así que `"sensores-planta "` ≠ `"sensores-planta"` y rechaza la fila
+  — mismo patrón que el bug de comillas, pero por espacio en vez de comillas de más.
+- Fix: se agregó `.trim()` en tres puntos de `screens/NfcReaderScreen.js` — al armar la fila del
+  export (`exportToFile`, defensa en profundidad que también arregla entradas viejas del
+  historial que ya tenían el espacio guardado), y en el origen (al guardar cada `entry` nuevo y
+  al persistir `applicationName`/`deviceProfile` en `CONFIG_KEY`) para que el espacio fantasma no
+  se siga propagando a sensores futuros.
+- Se verificó que el gateway 192.168.1.118 (PC de oficina) responde en la red (ping y panel web
+  HTTP/HTTPS con status 200), pero no se entró a confirmar el nombre exacto de `application`
+  configurado ahí — no había credenciales a mano en esta sesión.
+- [ ] Pendiente: probar la carga real de un CSV exportado con este fix en el gateway
+      192.168.1.118, y confirmar en su panel web que el nombre de `application` ahí no tiene
+      espacios de más (por si el problema es bilateral).
+
 ### Compilación local del APK sin EAS (2026-07-25)
 - **Motivo**: no se pudo seguir generando builds vía expo.dev/EAS (límite de la cuenta) para
   instalar en el celular. Se armó una vía 100% local con Gradle, sin depender de EAS para
@@ -499,8 +524,12 @@ apunta directo a ese celular sin pedir selección interactiva.
   (`.trim()`) antes de decidir si necesita comillas — así un espacio de más en cualquier campo
   (plantilla, edición manual, import previo) ya no se cuela en el CSV exportado, sin depender de
   corregir la plantilla a mano cada vez.
-- [ ] Pendiente: probar la carga real al gateway con un CSV exportado desde la versión actual
-      (con este fix aplicado).
+- [x] ~~Pendiente: probar la carga real al gateway con un CSV exportado desde la versión actual
+      (con este fix aplicado).~~ Confirmado en terreno (2026-08-05): CSV exportado
+      (`sensores_ug67_1785978092674.csv`, 18 filas, mismo historial de siempre) importado al
+      gateway UG67 (`192.168.1.118/#networkserver/device`) vía Bulk Import — `Success: 18`, las
+      18 filas quedaron con `Application = sensores-planta` correctamente matcheado (antes solo
+      la primera fila pasaba; las otras 17 quedaban sin importar por el espacio de más).
 
 ## Estructura del proyecto
 
